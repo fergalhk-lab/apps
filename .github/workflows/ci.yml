@@ -6,6 +6,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   generate-matrix:
     runs-on: ubuntu-latest
@@ -13,30 +16,33 @@ jobs:
       matrix: ${{ steps.matrix.outputs.matrix }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
       - id: matrix
-        run: echo "matrix=$(go run ./util/ci/matrix-generator)" >> "$GITHUB_OUTPUT"
+        run: |
+          matrix=$(go run ./util/ci/matrix-generator)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   build-test:
     name: ${{ matrix.name }}
     needs: generate-matrix
     runs-on: ubuntu-latest
-    permissions:
-      id-token: write
-      contents: read
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.generate-matrix.outputs.matrix) }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
 
@@ -78,33 +84,66 @@ jobs:
             if [ $status -ne 0 ]; then exit $status; fi
           done
 
+  push:
+    name: push ${{ matrix.name }}
+    needs: [generate-matrix, build-test]
+    if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.generate-matrix.outputs.matrix) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Build image
+        env:
+          DOCKERFILE: ${{ matrix.dockerfile }}
+          IMAGE: ${{ matrix.image }}
+          SHA: ${{ github.sha }}
+        run: |
+          docker build -f "$DOCKERFILE" -t "$IMAGE:$SHA" .
+
       - name: Configure AWS credentials
-        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ matrix.ecr_role_arn }}
           aws-region: ${{ matrix.ecr_region }}
 
       - name: Login to ECR
-        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-        uses: aws-actions/amazon-ecr-login@v2
+        uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
 
       - name: Push image
-        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
         env:
           IMAGE: ${{ matrix.image }}
           SHA: ${{ github.sha }}
         run: docker push "$IMAGE:$SHA"
 
   ci:
-    needs: [build-test]
+    needs: [generate-matrix, build-test, push]
     if: always()
     runs-on: ubuntu-latest
+    permissions: {}
     steps:
-      - name: Check build-test result
+      - name: Check job results
+        env:
+          GENERATE_MATRIX_RESULT: ${{ needs.generate-matrix.result }}
+          BUILD_TEST_RESULT: ${{ needs.build-test.result }}
+          PUSH_RESULT: ${{ needs.push.result }}
         run: |
-          result="${{ needs.build-test.result }}"
-          if [[ "$result" != "success" && "$result" != "skipped" ]]; then
-            echo "build-test result: $result"
+          echo "generate-matrix result: $GENERATE_MATRIX_RESULT"
+          echo "build-test result: $BUILD_TEST_RESULT"
+          echo "push result: $PUSH_RESULT"
+          if [[ "$GENERATE_MATRIX_RESULT" != "success" ]]; then
             exit 1
           fi
+          for result in "$BUILD_TEST_RESULT" "$PUSH_RESULT"; do
+            if [[ "$result" != "success" && "$result" != "skipped" ]]; then
+              exit 1
+            fi
+          done
