@@ -9,6 +9,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
@@ -30,6 +31,8 @@ const (
 	annotationSourceNS   = "capi-argocd-bootstrapper/source-namespace"
 	annotationSourceName = "capi-argocd-bootstrapper/source-name"
 )
+
+var clusterGVK = schema.GroupVersionKind{Group: "cluster.x-k8s.io", Version: "v1beta1", Kind: "Cluster"}
 
 // KubeconfigReconciler watches CAPI kubeconfig secrets and reconciles ArgoCD cluster secrets.
 type KubeconfigReconciler struct {
@@ -66,15 +69,17 @@ func (r *KubeconfigReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		return ctrl.Result{}, nil
 	}
 
+	labels, err := r.clusterLabels(ctx, req.Namespace, clusterName)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+
 	secretName := "cluster-" + clusterName
 	desired := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      secretName,
 			Namespace: r.ArgoCDNamespace,
-			Labels: map[string]string{
-				labelArgoCDSecretType: "cluster",
-				labelManagedBy:        "true",
-			},
+			Labels:    argoCDSecretLabels(labels),
 			Annotations: map[string]string{
 				annotationSourceNS:   req.Namespace,
 				annotationSourceName: req.Name,
@@ -115,6 +120,20 @@ func (r *KubeconfigReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	return ctrl.Result{}, nil
 }
 
+// clusterLabels returns the labels of the Cluster, or nil if it does not exist.
+func (r *KubeconfigReconciler) clusterLabels(ctx context.Context, namespace, name string) (map[string]string, error) {
+	cluster := &metav1.PartialObjectMetadata{}
+	cluster.SetGroupVersionKind(clusterGVK)
+	if err := r.Get(ctx, types.NamespacedName{Namespace: namespace, Name: name}, cluster); err != nil {
+		if apierrors.IsNotFound(err) {
+			log.FromContext(ctx).Info("Cluster not found, using fixed labels only", "cluster", name)
+			return nil, nil
+		}
+		return nil, fmt.Errorf("get Cluster: %w", err)
+	}
+	return cluster.Labels, nil
+}
+
 func (r *KubeconfigReconciler) handleDeletion(ctx context.Context, source types.NamespacedName) (ctrl.Result, error) {
 	var list corev1.SecretList
 	if err := r.List(ctx, &list,
@@ -152,6 +171,23 @@ func (r *KubeconfigReconciler) mapArgoCDSecretToSource(_ context.Context, obj cl
 	}
 }
 
+// mapClusterToKubeconfigSecret maps a Cluster to its kubeconfig secret, but only if that
+// secret exists and passes the same filter as the primary watch.
+func (r *KubeconfigReconciler) mapClusterToKubeconfigSecret(ctx context.Context, obj client.Object) []reconcile.Request {
+	key := types.NamespacedName{Namespace: obj.GetNamespace(), Name: obj.GetName() + "-kubeconfig"}
+	var secret corev1.Secret
+	if err := r.Get(ctx, key, &secret); err != nil {
+		if !apierrors.IsNotFound(err) {
+			log.FromContext(ctx).Error(err, "failed to get kubeconfig secret for Cluster event", "secret", key)
+		}
+		return nil
+	}
+	if !isKubeconfigSecret(&secret) {
+		return nil
+	}
+	return []reconcile.Request{{NamespacedName: key}}
+}
+
 func isKubeconfigSecret(obj client.Object) bool {
 	if !strings.HasSuffix(obj.GetName(), "-kubeconfig") {
 		return false
@@ -181,12 +217,20 @@ func (r *KubeconfigReconciler) argoCDManagedPredicate() predicate.Predicate {
 
 // SetupWithManager registers the controller with the manager.
 func (r *KubeconfigReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	clusterMeta := &metav1.PartialObjectMetadata{}
+	clusterMeta.SetGroupVersionKind(clusterGVK)
+
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&corev1.Secret{}, builder.WithPredicates(kubeconfigPredicate())).
 		Watches(
 			&corev1.Secret{},
 			handler.EnqueueRequestsFromMapFunc(r.mapArgoCDSecretToSource),
 			builder.WithPredicates(r.argoCDManagedPredicate()),
+		).
+		WatchesMetadata(
+			clusterMeta,
+			handler.EnqueueRequestsFromMapFunc(r.mapClusterToKubeconfigSecret),
+			builder.WithPredicates(predicate.LabelChangedPredicate{}),
 		).
 		Complete(r)
 }
