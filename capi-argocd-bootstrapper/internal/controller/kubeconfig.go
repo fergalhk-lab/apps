@@ -171,10 +171,21 @@ func (r *KubeconfigReconciler) mapArgoCDSecretToSource(_ context.Context, obj cl
 	}
 }
 
-func mapClusterToKubeconfigSecret(_ context.Context, obj client.Object) []reconcile.Request {
-	return []reconcile.Request{
-		{NamespacedName: types.NamespacedName{Namespace: obj.GetNamespace(), Name: obj.GetName() + "-kubeconfig"}},
+// mapClusterToKubeconfigSecret maps a Cluster to its kubeconfig secret, but only if that
+// secret exists and passes the same filter as the primary watch.
+func (r *KubeconfigReconciler) mapClusterToKubeconfigSecret(ctx context.Context, obj client.Object) []reconcile.Request {
+	key := types.NamespacedName{Namespace: obj.GetNamespace(), Name: obj.GetName() + "-kubeconfig"}
+	var secret corev1.Secret
+	if err := r.Get(ctx, key, &secret); err != nil {
+		if !apierrors.IsNotFound(err) {
+			log.FromContext(ctx).Error(err, "failed to get kubeconfig secret for Cluster event", "secret", key)
+		}
+		return nil
 	}
+	if !isKubeconfigSecret(&secret) {
+		return nil
+	}
+	return []reconcile.Request{{NamespacedName: key}}
 }
 
 func isKubeconfigSecret(obj client.Object) bool {
@@ -216,6 +227,10 @@ func (r *KubeconfigReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			handler.EnqueueRequestsFromMapFunc(r.mapArgoCDSecretToSource),
 			builder.WithPredicates(r.argoCDManagedPredicate()),
 		).
-		WatchesMetadata(clusterMeta, handler.EnqueueRequestsFromMapFunc(mapClusterToKubeconfigSecret)).
+		WatchesMetadata(
+			clusterMeta,
+			handler.EnqueueRequestsFromMapFunc(r.mapClusterToKubeconfigSecret),
+			builder.WithPredicates(predicate.LabelChangedPredicate{}),
+		).
 		Complete(r)
 }

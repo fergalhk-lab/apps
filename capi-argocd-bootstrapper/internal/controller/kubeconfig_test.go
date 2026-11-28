@@ -349,14 +349,15 @@ func makeCluster(ns, name string, labels map[string]string) *unstructured.Unstru
 func waitForArgoCDSecretLabels(t *testing.T, clusterName string, want map[string]string) {
 	t.Helper()
 	var last map[string]string
-	require.True(t, waitFor(t, func() bool {
+	ok := waitFor(t, func() bool {
 		s, err := getArgoCDSecret(clusterName)
 		if err != nil {
 			return false
 		}
 		last = s.Labels
 		return assert.ObjectsAreEqual(want, s.Labels)
-	}), "ArgoCD secret labels did not become %v within timeout; last seen %v", want, last)
+	})
+	require.True(t, ok, "ArgoCD secret labels did not become %v within timeout; last seen %v", want, last)
 }
 
 // setupClusterAndSecret creates a namespace, an optional Cluster and the kubeconfig secret,
@@ -422,6 +423,30 @@ func TestReconcileClusterDeleted(t *testing.T) {
 	require.NoError(t, k8sClient.Delete(testCtx, cluster))
 
 	waitForArgoCDSecretLabels(t, "lambda", withFixed(nil))
-	_, err := getArgoCDSecret("lambda")
-	require.NoError(t, err)
+}
+
+func TestReconcileClusterEventIgnoresUnownedSecret(t *testing.T) {
+	createNS(t, "test-unowned")
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "mu-kubeconfig",
+			Namespace: "test-unowned",
+			Labels:    map[string]string{"cluster.x-k8s.io/cluster-name": "mu"},
+		},
+		Data: map[string][]byte{"value": certKubeconfig("https://9.9.9.9:6443")},
+	}
+	require.NoError(t, k8sClient.Create(testCtx, secret))
+	t.Cleanup(func() { k8sClient.Delete(testCtx, secret) }) //nolint:errcheck
+	t.Cleanup(func() {
+		k8sClient.Delete(testCtx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "cluster-mu", Namespace: "argocd"}}) //nolint:errcheck
+	})
+
+	cluster := makeCluster("test-unowned", "mu", map[string]string{"env": "prod"})
+	require.NoError(t, k8sClient.Create(testCtx, cluster))
+	t.Cleanup(func() { k8sClient.Delete(testCtx, cluster) }) //nolint:errcheck
+
+	require.Never(t, func() bool {
+		_, err := getArgoCDSecret("mu")
+		return err == nil
+	}, 2*time.Second, 100*time.Millisecond, "ArgoCD secret created for kubeconfig secret without caph.environment=owned")
 }
