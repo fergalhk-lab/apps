@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
@@ -19,6 +21,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/fergalhk-lab/apps/capi-argocd-bootstrapper/internal/controller"
@@ -36,7 +39,10 @@ var (
 )
 
 func TestMain(m *testing.M) {
-	testEnv := &envtest.Environment{}
+	testEnv := &envtest.Environment{
+		CRDDirectoryPaths:     []string{filepath.Join("testdata", "crds")},
+		ErrorIfCRDPathMissing: true,
+	}
 
 	cfg, err := testEnv.Start()
 	if err != nil {
@@ -312,4 +318,110 @@ func TestReconcileUnmanagedConflict(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "https://original:6443", string(s.Data["server"]))
 	require.Empty(t, s.Labels["capi-argocd-bootstrapper/managed"])
+}
+
+var fixedLabels = map[string]string{
+	"argocd.argoproj.io/secret-type":   "cluster",
+	"capi-argocd-bootstrapper/managed": "true",
+}
+
+func withFixed(extra map[string]string) map[string]string {
+	out := map[string]string{}
+	for k, v := range fixedLabels {
+		out[k] = v
+	}
+	for k, v := range extra {
+		out[k] = v
+	}
+	return out
+}
+
+func makeCluster(ns, name string, labels map[string]string) *unstructured.Unstructured {
+	c := &unstructured.Unstructured{}
+	c.SetAPIVersion("cluster.x-k8s.io/v1beta1")
+	c.SetKind("Cluster")
+	c.SetNamespace(ns)
+	c.SetName(name)
+	c.SetLabels(labels)
+	return c
+}
+
+func waitForArgoCDSecretLabels(t *testing.T, clusterName string, want map[string]string) {
+	t.Helper()
+	var last map[string]string
+	require.True(t, waitFor(t, func() bool {
+		s, err := getArgoCDSecret(clusterName)
+		if err != nil {
+			return false
+		}
+		last = s.Labels
+		return assert.ObjectsAreEqual(want, s.Labels)
+	}), "ArgoCD secret labels did not become %v within timeout; last seen %v", want, last)
+}
+
+// setupClusterAndSecret creates a namespace, an optional Cluster and the kubeconfig secret,
+// and registers cleanup. clusterLabels == nil means no Cluster is created.
+func setupClusterAndSecret(t *testing.T, ns, name string, clusterLabels map[string]string) *unstructured.Unstructured {
+	t.Helper()
+	createNS(t, ns)
+	var cluster *unstructured.Unstructured
+	if clusterLabels != nil {
+		cluster = makeCluster(ns, name, clusterLabels)
+		require.NoError(t, k8sClient.Create(testCtx, cluster))
+		t.Cleanup(func() { k8sClient.Delete(testCtx, cluster) }) //nolint:errcheck
+	}
+	secret := makeKubeconfigSecret(ns, name+"-kubeconfig", name, certKubeconfig("https://8.8.8.8:6443"))
+	require.NoError(t, k8sClient.Create(testCtx, secret))
+	t.Cleanup(func() { k8sClient.Delete(testCtx, secret) }) //nolint:errcheck
+	t.Cleanup(func() {
+		k8sClient.Delete(testCtx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "cluster-" + name, Namespace: "argocd"}}) //nolint:errcheck
+	})
+	return cluster
+}
+
+func TestReconcileCopiesClusterLabels(t *testing.T) {
+	setupClusterAndSecret(t, "test-copy-labels", "eta", map[string]string{
+		"env":                         "prod",
+		"argocd.argoproj.io/instance": "x",
+	})
+	waitForArgoCDSecretLabels(t, "eta", withFixed(map[string]string{"env": "prod"}))
+}
+
+func TestReconcileClusterLabelAdded(t *testing.T) {
+	cluster := setupClusterAndSecret(t, "test-label-added", "theta", map[string]string{"env": "prod"})
+	waitForArgoCDSecretLabels(t, "theta", withFixed(map[string]string{"env": "prod"}))
+
+	require.NoError(t, k8sClient.Get(testCtx, client.ObjectKeyFromObject(cluster), cluster))
+	cluster.SetLabels(map[string]string{"env": "prod", "tier": "gold"})
+	require.NoError(t, k8sClient.Update(testCtx, cluster))
+
+	waitForArgoCDSecretLabels(t, "theta", withFixed(map[string]string{"env": "prod", "tier": "gold"}))
+}
+
+func TestReconcileClusterLabelRemoved(t *testing.T) {
+	cluster := setupClusterAndSecret(t, "test-label-removed", "iota", map[string]string{"env": "prod", "tier": "gold"})
+	waitForArgoCDSecretLabels(t, "iota", withFixed(map[string]string{"env": "prod", "tier": "gold"}))
+
+	require.NoError(t, k8sClient.Get(testCtx, client.ObjectKeyFromObject(cluster), cluster))
+	cluster.SetLabels(map[string]string{"env": "prod"})
+	require.NoError(t, k8sClient.Update(testCtx, cluster))
+
+	waitForArgoCDSecretLabels(t, "iota", withFixed(map[string]string{"env": "prod"}))
+}
+
+func TestReconcileNoCluster(t *testing.T) {
+	setupClusterAndSecret(t, "test-no-cluster", "kappa", nil)
+	assertArgoCDSecretCreated(t, "kappa", "https://8.8.8.8:6443")
+	waitForArgoCDSecretLabels(t, "kappa", withFixed(nil))
+}
+
+func TestReconcileClusterDeleted(t *testing.T) {
+	cluster := setupClusterAndSecret(t, "test-cluster-deleted", "lambda", map[string]string{"env": "prod"})
+	waitForArgoCDSecretLabels(t, "lambda", withFixed(map[string]string{"env": "prod"}))
+
+	require.NoError(t, k8sClient.Delete(testCtx, cluster))
+
+	waitForArgoCDSecretLabels(t, "lambda", withFixed(nil))
+	_, err := getArgoCDSecret("lambda")
+	require.NoError(t, err)
 }
