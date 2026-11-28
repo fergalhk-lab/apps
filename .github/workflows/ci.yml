@@ -24,7 +24,9 @@ jobs:
         with:
           go-version-file: go.mod
       - id: matrix
-        run: echo "matrix=$(go run ./util/ci/matrix-generator)" >> "$GITHUB_OUTPUT"
+        run: |
+          matrix=$(go run ./util/ci/matrix-generator)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   build-test:
     name: ${{ matrix.name }}
@@ -126,6 +128,7 @@ jobs:
     needs: [generate-matrix, build-test, push]
     if: always()
     runs-on: ubuntu-latest
+    permissions: {}
     steps:
       - name: Check job results
         env:
