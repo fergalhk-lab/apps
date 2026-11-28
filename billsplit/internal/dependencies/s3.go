@@ -10,7 +10,7 @@ import (
 
 // NewS3Client creates an S3 client from the default AWS config.
 // When AWS_ENDPOINT_URL_S3 is set, path-style addressing is enabled
-// (required for MinIO and other S3-compatible services).
+// (required for S3-compatible servers).
 func NewS3Client(ctx context.Context) (*s3.Client, error) {
 	awsCfg, err := awsconfig.LoadDefaultConfig(ctx)
 	if err != nil {

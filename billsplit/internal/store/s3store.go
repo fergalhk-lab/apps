@@ -32,7 +32,7 @@ func (s *S3Store) ReadObject(ctx context.Context, key string) ([]byte, string, e
 		if errors.As(err, &noKey) {
 			return nil, "", ErrNotFound
 		}
-		// MinIO returns a 404 generic error for missing keys
+		// Some S3-compatible servers return a generic 404 error for a missing key.
 		var httpErr *smithyhttp.ResponseError
 		if errors.As(err, &httpErr) && httpErr.HTTPStatusCode() == 404 {
 			return nil, "", ErrNotFound

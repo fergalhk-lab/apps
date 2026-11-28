@@ -10,11 +10,11 @@ import (
 	localstore "github.com/fergalhk-lab/apps/billsplit/internal/store"
 )
 
-// NewTestStore starts a MinIO container and returns a Store backed by it.
+// NewTestStore starts an S3 server (VersityGW) container and returns a Store backed by it.
 // Cleanup is registered with t.
 func NewTestStore(t *testing.T) localstore.Store {
 	t.Helper()
-	minio := StartMinIO(t)
+	s3srv := StartS3(t)
 	ctx := context.Background()
 
 	cfg, err := awsconfig.LoadDefaultConfig(ctx,
@@ -22,14 +22,14 @@ func NewTestStore(t *testing.T) localstore.Store {
 		awsconfig.WithCredentialsProvider(aws.CredentialsProviderFunc(
 			func(ctx context.Context) (aws.Credentials, error) {
 				return aws.Credentials{
-					AccessKeyID:     minio.AccessKey,
-					SecretAccessKey: minio.SecretKey,
+					AccessKeyID:     s3srv.AccessKey,
+					SecretAccessKey: s3srv.SecretKey,
 				}, nil
 			},
 		)),
 		awsconfig.WithEndpointResolverWithOptions(aws.EndpointResolverWithOptionsFunc(
 			func(svc, region string, _ ...interface{}) (aws.Endpoint, error) {
-				return aws.Endpoint{URL: minio.Endpoint, HostnameImmutable: true}, nil
+				return aws.Endpoint{URL: s3srv.Endpoint, HostnameImmutable: true}, nil
 			},
 		)),
 	)

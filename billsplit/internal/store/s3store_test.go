@@ -14,7 +14,7 @@ import (
 
 func newTestStore(t *testing.T) localstore.Store {
 	t.Helper()
-	minio := testutil.StartMinIO(t)
+	s3srv := testutil.StartS3(t)
 	ctx := context.Background()
 
 	cfg, err := awsconfig.LoadDefaultConfig(ctx,
@@ -22,14 +22,14 @@ func newTestStore(t *testing.T) localstore.Store {
 		awsconfig.WithCredentialsProvider(aws.CredentialsProviderFunc(
 			func(ctx context.Context) (aws.Credentials, error) {
 				return aws.Credentials{
-					AccessKeyID:     minio.AccessKey,
-					SecretAccessKey: minio.SecretKey,
+					AccessKeyID:     s3srv.AccessKey,
+					SecretAccessKey: s3srv.SecretKey,
 				}, nil
 			},
 		)),
 		awsconfig.WithEndpointResolverWithOptions(aws.EndpointResolverWithOptionsFunc(
 			func(service, region string, _ ...interface{}) (aws.Endpoint, error) {
-				return aws.Endpoint{URL: minio.Endpoint, HostnameImmutable: true}, nil
+				return aws.Endpoint{URL: s3srv.Endpoint, HostnameImmutable: true}, nil
 			},
 		)),
 	)

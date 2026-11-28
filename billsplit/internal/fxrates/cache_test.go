@@ -12,7 +12,7 @@ import (
 	"go.uber.org/zap/zaptest"
 )
 
-// fakeStore is a minimal in-memory store.Store for testing — no MinIO needed.
+// fakeStore is a minimal in-memory store.Store for testing — no S3 container needed.
 type fakeStore struct {
 	objects map[string][]byte
 	calls   int
