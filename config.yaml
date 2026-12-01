@@ -12,6 +12,8 @@ apps:
         run: go test -v ./billsplit/...
       - name: frontend
         run: npm --prefix billsplit/frontend ci && npm --prefix billsplit/frontend test
+      - name: e2e
+        run: E2E_IMAGE="$IMAGE:$SHA" go test -tags e2e -v -count=1 ./billsplit/e2e/
   - name: capi-argocd-bootstrapper
     path: capi-argocd-bootstrapper/
     image: 740994137039.dkr.ecr.eu-west-1.amazonaws.com/capi-argocd-bootstrapper
