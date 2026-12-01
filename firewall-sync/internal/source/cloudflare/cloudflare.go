@@ -6,12 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/netip"
 	"time"
 
 	"github.com/fergalhk-lab/apps/firewall-sync/internal/firewall"
 )
+
+// maxBodyBytes caps how much of the response body is read.
+const maxBodyBytes = 1 << 20
 
 // DefaultBaseURL is the Cloudflare API base URL.
 const DefaultBaseURL = "https://api.cloudflare.com/client/v4"
@@ -52,7 +56,7 @@ func (s *Source) Ranges(ctx context.Context) ([]netip.Prefix, error) {
 		return nil, fmt.Errorf("fetch cloudflare ranges: unexpected status %d", resp.StatusCode)
 	}
 	var body response
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBodyBytes)).Decode(&body); err != nil {
 		return nil, fmt.Errorf("decode cloudflare response: %w", err)
 	}
 	if !body.Success {

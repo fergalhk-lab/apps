@@ -73,6 +73,14 @@ func TestRun_DryRunWritesNothing(t *testing.T) {
 	assert.Equal(t, 1, dst.readCalls)
 }
 
+func TestRun_NoPorts(t *testing.T) {
+	dst := &fakeDestination{}
+	err := Run(context.Background(), oneRange(), dst, Options{Mode: ModeSync}, testLogger())
+	require.ErrorContains(t, err, "no ports given")
+	assert.Equal(t, 0, dst.readCalls)
+	assert.Empty(t, dst.applied)
+}
+
 func TestRun_SourceError(t *testing.T) {
 	dst := &fakeDestination{}
 	err := Run(context.Background(), &fakeSource{err: errors.New("boom")}, dst, Options{Ports: []int{443}, Mode: ModeSync}, testLogger())

@@ -45,7 +45,11 @@ func (d *Destination) InboundRules(ctx context.Context) ([]firewall.Rule, error)
 	if err != nil {
 		return nil, err
 	}
-	return flatten(fw.Rules), nil
+	rules, err := flatten(fw.Rules)
+	if err != nil {
+		return nil, fmt.Errorf("read hetzner firewall %q: %w", d.name, err)
+	}
+	return rules, nil
 }
 
 func (d *Destination) Apply(ctx context.Context, plan firewall.Plan) error {
@@ -53,9 +57,11 @@ func (d *Destination) Apply(ctx context.Context, plan firewall.Plan) error {
 	if err != nil {
 		return err
 	}
-	actions, _, err := d.client.Firewall.SetRules(ctx, fw, hcloud.FirewallSetRulesOpts{
-		Rules: rebuild(fw.Rules, plan),
-	})
+	rules, err := rebuild(fw.Rules, plan)
+	if err != nil {
+		return fmt.Errorf("plan rules for hetzner firewall %q: %w", d.name, err)
+	}
+	actions, _, err := d.client.Firewall.SetRules(ctx, fw, hcloud.FirewallSetRulesOpts{Rules: rules})
 	if err != nil {
 		return fmt.Errorf("set rules on hetzner firewall %q: %w", d.name, err)
 	}

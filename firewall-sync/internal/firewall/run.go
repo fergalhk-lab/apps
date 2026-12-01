@@ -18,6 +18,9 @@ type Options struct {
 // logs them, and applies them unless opts.DryRun is set. It changes nothing
 // when the source fails or returns no ranges.
 func Run(ctx context.Context, src Source, dst Destination, opts Options, log *slog.Logger) error {
+	if len(opts.Ports) == 0 {
+		return errors.New("no ports given")
+	}
 	ranges, err := src.Ranges(ctx)
 	if err != nil {
 		return fmt.Errorf("read source ranges: %w", err)

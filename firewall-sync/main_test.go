@@ -52,6 +52,11 @@ func TestParseFlags_MissingRequired(t *testing.T) {
 	}
 }
 
+func TestParseFlags_MissingRequiredOrder(t *testing.T) {
+	_, err := parseFlags(nil)
+	require.ErrorContains(t, err, "source-provider")
+}
+
 func TestParseFlags_InvalidPort(t *testing.T) {
 	for _, p := range []string{"0", "65536", "https", "-1"} {
 		t.Run(p, func(t *testing.T) {

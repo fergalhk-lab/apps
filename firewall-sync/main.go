@@ -76,24 +76,30 @@ func parseFlags(args []string) (config, error) {
 	fs.StringVar(&cfg.vpcID, "vpc-id", "", "VPC ID (aws-security-group only)")
 	fs.BoolVar(&cfg.dryRun, "dry-run", false, "log the plan without applying it")
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fs.SetOutput(os.Stdout)
+			fs.PrintDefaults()
+		}
 		return config{}, err
 	}
 
 	if fs.NArg() > 0 {
 		return config{}, fmt.Errorf("unexpected argument %q", fs.Arg(0))
 	}
-	for name, v := range map[string]string{
-		"source-provider":  cfg.source,
-		"destination-type": cfg.destType,
-		"name":             cfg.name,
-		"mode":             mode,
-	} {
-		if v == "" {
-			return config{}, fmt.Errorf("--%s is required", name)
-		}
+	required := []struct {
+		name   string
+		absent bool
+	}{
+		{"source-provider", cfg.source == ""},
+		{"destination-type", cfg.destType == ""},
+		{"name", cfg.name == ""},
+		{"port", len(ports) == 0},
+		{"mode", mode == ""},
 	}
-	if len(ports) == 0 {
-		return config{}, errors.New("--port is required")
+	for _, r := range required {
+		if r.absent {
+			return config{}, fmt.Errorf("--%s is required", r.name)
+		}
 	}
 
 	switch m := firewall.Mode(mode); m {
@@ -124,7 +130,6 @@ func main() {
 	cfg, err := parseFlags(os.Args[1:])
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Println("usage: firewall-sync --source-provider P --destination-type T --name N --port PORT [--port PORT ...] --mode sync|upsert [--vpc-id ID] [--dry-run]")
 			os.Exit(0)
 		}
 		fmt.Fprintln(os.Stderr, err)

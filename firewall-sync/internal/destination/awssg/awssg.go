@@ -40,18 +40,23 @@ func (d *Destination) resolveGroupID(ctx context.Context) (string, error) {
 	if d.vpcID != "" {
 		filters = append(filters, types.Filter{Name: aws.String("vpc-id"), Values: []string{d.vpcID}})
 	}
-	out, err := d.client.DescribeSecurityGroups(ctx, &ec2.DescribeSecurityGroupsInput{Filters: filters})
-	if err != nil {
-		return "", fmt.Errorf("describe security group %q: %w", d.name, err)
+	pager := ec2.NewDescribeSecurityGroupsPaginator(d.client, &ec2.DescribeSecurityGroupsInput{Filters: filters})
+	var matches []types.SecurityGroup
+	for pager.HasMorePages() {
+		page, err := pager.NextPage(ctx)
+		if err != nil {
+			return "", fmt.Errorf("describe security group %q: %w", d.name, err)
+		}
+		matches = append(matches, page.SecurityGroups...)
 	}
-	switch len(out.SecurityGroups) {
+	switch len(matches) {
 	case 0:
 		return "", fmt.Errorf("security group %q not found", d.name)
 	case 1:
-		d.groupID = aws.ToString(out.SecurityGroups[0].GroupId)
+		d.groupID = aws.ToString(matches[0].GroupId)
 		return d.groupID, nil
 	}
-	return "", fmt.Errorf("security group name %q matches %d groups, set --vpc-id", d.name, len(out.SecurityGroups))
+	return "", fmt.Errorf("security group name %q matches %d groups, set --vpc-id", d.name, len(matches))
 }
 
 func (d *Destination) InboundRules(ctx context.Context) ([]firewall.Rule, error) {

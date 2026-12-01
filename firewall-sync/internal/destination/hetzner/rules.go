@@ -25,9 +25,12 @@ func toPrefix(n net.IPNet) (netip.Prefix, bool) {
 	if !ok {
 		return netip.Prefix{}, false
 	}
-	ones, _ := n.Mask.Size()
+	ones, bits := n.Mask.Size()
+	if bits == 0 {
+		return netip.Prefix{}, false
+	}
 	addr = addr.Unmap()
-	if len(n.IP) == net.IPv6len && addr.Is4() {
+	if len(n.IP) == net.IPv6len && addr.Is4() && bits == 8*net.IPv6len {
 		ones -= 96
 	}
 	p, err := addr.Prefix(ones)
@@ -67,9 +70,13 @@ func simplePort(r hcloud.FirewallRule) (int, bool) {
 	return p, true
 }
 
-func flatten(rules []hcloud.FirewallRule) []firewall.Rule {
+func badSourceError(index int, s net.IPNet) error {
+	return fmt.Errorf("rule %d: source %v cannot be converted to a prefix", index, s)
+}
+
+func flatten(rules []hcloud.FirewallRule) ([]firewall.Rule, error) {
 	var result []firewall.Rule
-	for _, r := range rules {
+	for i, r := range rules {
 		if r.Direction != hcloud.FirewallRuleDirectionIn {
 			continue
 		}
@@ -77,7 +84,7 @@ func flatten(rules []hcloud.FirewallRule) []firewall.Rule {
 		for _, s := range r.SourceIPs {
 			src, ok := toPrefix(s)
 			if !ok {
-				continue
+				return nil, badSourceError(i, s)
 			}
 			src = src.Masked()
 			k := key(string(r.Protocol), portString(r), src)
@@ -94,10 +101,10 @@ func flatten(rules []hcloud.FirewallRule) []firewall.Rule {
 			result = append(result, fr)
 		}
 	}
-	return result
+	return result, nil
 }
 
-func rebuild(current []hcloud.FirewallRule, plan firewall.Plan) []hcloud.FirewallRule {
+func rebuild(current []hcloud.FirewallRule, plan firewall.Plan) ([]hcloud.FirewallRule, error) {
 	var result []hcloud.FirewallRule
 	for _, r := range current {
 		if r.Direction != hcloud.FirewallRuleDirectionIn {
@@ -118,7 +125,7 @@ func rebuild(current []hcloud.FirewallRule, plan firewall.Plan) []hcloud.Firewal
 		byPort[port][src.Masked()] = true
 	}
 
-	for _, r := range current {
+	for i, r := range current {
 		if r.Direction != hcloud.FirewallRuleDirectionIn {
 			continue
 		}
@@ -127,7 +134,7 @@ func rebuild(current []hcloud.FirewallRule, plan firewall.Plan) []hcloud.Firewal
 			for _, s := range r.SourceIPs {
 				src, ok := toPrefix(s)
 				if !ok {
-					continue
+					return nil, badSourceError(i, s)
 				}
 				if !remove[key(string(r.Protocol), portString(r), src.Masked())] {
 					addSource(port, src)
@@ -139,7 +146,10 @@ func rebuild(current []hcloud.FirewallRule, plan firewall.Plan) []hcloud.Firewal
 		removed := false
 		for _, s := range r.SourceIPs {
 			src, ok := toPrefix(s)
-			if ok && remove[key(string(r.Protocol), portString(r), src.Masked())] {
+			if !ok {
+				return nil, badSourceError(i, s)
+			}
+			if remove[key(string(r.Protocol), portString(r), src.Masked())] {
 				removed = true
 				continue
 			}
@@ -185,5 +195,5 @@ func rebuild(current []hcloud.FirewallRule, plan firewall.Plan) []hcloud.Firewal
 			})
 		}
 	}
-	return result
+	return result, nil
 }
