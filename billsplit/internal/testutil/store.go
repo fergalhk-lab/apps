@@ -14,33 +14,35 @@ import (
 // Cleanup is registered with t.
 func NewTestStore(t *testing.T) localstore.Store {
 	t.Helper()
-	s3srv := StartS3(t)
-	ctx := context.Background()
+	client := NewS3Client(t, StartS3(t))
+	bucket := "test-bucket"
+	if _, err := client.CreateBucket(context.Background(), &s3.CreateBucketInput{Bucket: aws.String(bucket)}); err != nil {
+		t.Fatalf("create bucket: %v", err)
+	}
+	return localstore.NewS3Store(client, bucket)
+}
 
-	cfg, err := awsconfig.LoadDefaultConfig(ctx,
+// NewS3Client returns a path-style client for inst, region us-east-1.
+func NewS3Client(t *testing.T, inst S3Instance) *s3.Client {
+	t.Helper()
+	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
 		awsconfig.WithRegion("us-east-1"),
 		awsconfig.WithCredentialsProvider(aws.CredentialsProviderFunc(
 			func(ctx context.Context) (aws.Credentials, error) {
 				return aws.Credentials{
-					AccessKeyID:     s3srv.AccessKey,
-					SecretAccessKey: s3srv.SecretKey,
+					AccessKeyID:     inst.AccessKey,
+					SecretAccessKey: inst.SecretKey,
 				}, nil
 			},
 		)),
 		awsconfig.WithEndpointResolverWithOptions(aws.EndpointResolverWithOptionsFunc(
 			func(svc, region string, _ ...interface{}) (aws.Endpoint, error) {
-				return aws.Endpoint{URL: s3srv.Endpoint, HostnameImmutable: true}, nil
+				return aws.Endpoint{URL: inst.Endpoint, HostnameImmutable: true}, nil
 			},
 		)),
 	)
 	if err != nil {
 		t.Fatalf("aws config: %v", err)
 	}
-
-	client := s3.NewFromConfig(cfg, func(o *s3.Options) { o.UsePathStyle = true })
-	bucket := "test-bucket"
-	if _, err := client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)}); err != nil {
-		t.Fatalf("create bucket: %v", err)
-	}
-	return localstore.NewS3Store(client, bucket)
+	return s3.NewFromConfig(cfg, func(o *s3.Options) { o.UsePathStyle = true })
 }

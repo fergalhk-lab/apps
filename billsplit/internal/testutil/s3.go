@@ -16,8 +16,23 @@ type S3Instance struct {
 	SecretKey string
 }
 
+// S3Option changes the container request of StartS3.
+type S3Option func(*testcontainers.ContainerRequest)
+
+// WithNetwork attaches the S3 container to nw with the given alias.
+func WithNetwork(nw *testcontainers.DockerNetwork, alias string) S3Option {
+	return func(req *testcontainers.ContainerRequest) {
+		req.Networks = append(req.Networks, nw.Name)
+		if req.NetworkAliases == nil {
+			req.NetworkAliases = map[string][]string{}
+		}
+		req.NetworkAliases[nw.Name] = append(req.NetworkAliases[nw.Name], alias)
+	}
+}
+
 // StartS3 starts an S3 server (VersityGW) container and registers cleanup with t.
-func StartS3(t *testing.T) S3Instance {
+// The server listens on port 7070 in the container.
+func StartS3(t *testing.T, opts ...S3Option) S3Instance {
 	t.Helper()
 	ctx := context.Background()
 
@@ -30,6 +45,9 @@ func StartS3(t *testing.T) S3Instance {
 		},
 		Cmd:        []string{"posix", "/tmp"},
 		WaitingFor: wait.ForListeningPort("7070/tcp"),
+	}
+	for _, opt := range opts {
+		opt(&req)
 	}
 
 	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{

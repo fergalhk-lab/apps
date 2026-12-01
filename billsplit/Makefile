@@ -1,4 +1,4 @@
-.PHONY: build test docker up down
+.PHONY: build test docker e2e up down
 
 build:
 	cd frontend && npm ci && npm run build
@@ -10,6 +10,9 @@ test:
 
 docker:
 	cd .. && docker build -t billsplit -f billsplit/Dockerfile .
+
+e2e: docker
+	go test -tags e2e -v -count=1 ./e2e/
 
 up:
 	docker compose up --build -d
