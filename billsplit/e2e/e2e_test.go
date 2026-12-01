@@ -28,7 +28,8 @@ import (
 )
 
 // runSteps are the step names that e2e.Run reports, in order.
-var runSteps = []string{"availability", "auth", "cleanup-old-runs", "users", "exchange-rates", "group", "expense", "cancel"}
+var runSteps = []string{"availability", "auth", "cleanup-old-runs", "users", "exchange-rates", "group", "expense", "cancel",
+	"fx-expense", "fx-conversion", "delete-with-balances", "settle", "leave", "delete", "logout"}
 
 func TestE2E(t *testing.T) {
 	ctx := context.Background()
@@ -119,15 +120,13 @@ func TestE2E(t *testing.T) {
 	require.False(t, rep.Failed(), "%+v", rep.Steps)
 	requireSteps(t, rep, runSteps...)
 
-	var groups []struct {
+	var groupsOfUser1 []struct {
 		Name string `json:"name"`
 	}
-	apiCall(t, hc, http.MethodGet, cfg.BaseURL+"/api/groups", http.StatusOK, nil, &groups)
-	var names []string
-	for _, g := range groups {
-		names = append(names, g.Name)
-	}
-	require.NotContains(t, names, "e2e-leftover", "Run must remove e2e- groups of earlier runs")
+	apiCall(t, hc, http.MethodPost, cfg.BaseURL+"/api/auth/login", http.StatusOK,
+		map[string]string{"username": cfg.User1.Username, "password": cfg.User1.Password}, nil)
+	apiCall(t, hc, http.MethodGet, cfg.BaseURL+"/api/groups", http.StatusOK, nil, &groupsOfUser1)
+	require.Empty(t, groupsOfUser1, "Run must leave no visible group")
 }
 
 // apiCall sends a JSON request with hc, requires status want and decodes the

@@ -50,6 +50,7 @@ type scenario struct {
 	groupID       string             // the main group
 	providerRates map[string]float64 // rates from the provider, nil if the fetch failed
 	providerErr   error              // error of the provider fetch
+	fxEvent       event              // the event of the foreign currency expense
 }
 
 func newScenario(cfg Config) *scenario {
@@ -77,6 +78,13 @@ func Run(ctx context.Context, cfg Config) Report {
 		{"group", s.group},
 		{"expense", s.expense},
 		{"cancel", s.cancel},
+		{"fx-expense", s.fxExpense},
+		{"fx-conversion", s.fxConversion},
+		{"delete-with-balances", s.deleteWithBalances},
+		{"settle", s.settle},
+		{"leave", s.leave},
+		{"delete", s.deleteGroup},
+		{"logout", s.logout},
 	})
 	// After a failure past auth, remove the groups that this run made.
 	if auth, found := r.report.Step("auth"); !ok && found && auth.Status == StatusPass {
