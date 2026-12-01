@@ -45,6 +45,11 @@ type scenario struct {
 
 	// inviteCode is the invite for user 2 that create-invite makes (Register only).
 	inviteCode string
+
+	// State of Run that later steps read.
+	groupID       string             // the main group
+	providerRates map[string]float64 // rates from the provider, nil if the fetch failed
+	providerErr   error              // error of the provider fetch
 }
 
 func newScenario(cfg Config) *scenario {
@@ -63,9 +68,19 @@ func newScenario(cfg Config) *scenario {
 func Run(ctx context.Context, cfg Config) Report {
 	s := newScenario(cfg)
 	r := newRunner(s.cfg.Out)
-	r.runAll(ctx, []step{
+	ok := r.runAll(ctx, []step{
 		{"availability", s.availability},
 		{"auth", s.auth},
+		{"cleanup-old-runs", s.cleanupOldRuns},
+		{"users", s.users},
+		{"exchange-rates", s.exchangeRates},
+		{"group", s.group},
+		{"expense", s.expense},
+		{"cancel", s.cancel},
 	})
+	// After a failure past auth, remove the groups that this run made.
+	if auth, found := r.report.Step("auth"); !ok && found && auth.Status == StatusPass {
+		r.run(ctx, step{"cleanup-after-failure", s.cleanupOldRuns})
+	}
 	return r.report
 }

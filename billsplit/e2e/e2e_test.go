@@ -7,8 +7,11 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/cookiejar"
 	"os"
 	"strings"
 	"testing"
@@ -25,7 +28,7 @@ import (
 )
 
 // runSteps are the step names that e2e.Run reports, in order.
-var runSteps = []string{"availability", "auth"}
+var runSteps = []string{"availability", "auth", "cleanup-old-runs", "users", "exchange-rates", "group", "expense", "cancel"}
 
 func TestE2E(t *testing.T) {
 	ctx := context.Background()
@@ -97,9 +100,60 @@ func TestE2E(t *testing.T) {
 	requireSteps(t, reg, "register-admin", "reuse-invite", "login-admin", "create-invite",
 		"register-user", "duplicate-username", "login-user", "invite-forbidden")
 
+	// A group of an earlier run with an open balance: Run must remove it.
+	jar, err := cookiejar.New(nil)
+	require.NoError(t, err)
+	hc := &http.Client{Jar: jar, Timeout: 15 * time.Second}
+	apiCall(t, hc, http.MethodPost, cfg.BaseURL+"/api/auth/login", http.StatusOK,
+		map[string]string{"username": cfg.User1.Username, "password": cfg.User1.Password}, nil)
+	var created struct {
+		ID string `json:"id"`
+	}
+	apiCall(t, hc, http.MethodPost, cfg.BaseURL+"/api/groups", http.StatusCreated,
+		map[string]any{"name": "e2e-leftover", "currency": "EUR", "members": []string{cfg.User2.Username}}, &created)
+	apiCall(t, hc, http.MethodPost, cfg.BaseURL+"/api/groups/"+created.ID+"/expenses", http.StatusCreated,
+		map[string]any{"description": "leftover", "amount": 5, "paidBy": cfg.User1.Username,
+			"splits": map[string]float64{cfg.User2.Username: 5}}, nil)
+
 	rep := e2e.Run(ctx, cfg)
 	require.False(t, rep.Failed(), "%+v", rep.Steps)
 	requireSteps(t, rep, runSteps...)
+
+	var groups []struct {
+		Name string `json:"name"`
+	}
+	apiCall(t, hc, http.MethodGet, cfg.BaseURL+"/api/groups", http.StatusOK, nil, &groups)
+	var names []string
+	for _, g := range groups {
+		names = append(names, g.Name)
+	}
+	require.NotContains(t, names, "e2e-leftover", "Run must remove e2e- groups of earlier runs")
+}
+
+// apiCall sends a JSON request with hc, requires status want and decodes the
+// response into out if out is not nil.
+func apiCall(t *testing.T, hc *http.Client, method, url string, want int, in, out any) {
+	t.Helper()
+	var body io.Reader
+	if in != nil {
+		b, err := json.Marshal(in)
+		require.NoError(t, err)
+		body = bytes.NewReader(b)
+	}
+	req, err := http.NewRequest(method, url, body)
+	require.NoError(t, err)
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := hc.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	require.Equal(t, want, resp.StatusCode, "%s %s: %s", method, url, b)
+	if out != nil {
+		require.NoError(t, json.Unmarshal(b, out))
+	}
 }
 
 // runToCompletion runs image with entrypoint on nw, waits for it to exit,
