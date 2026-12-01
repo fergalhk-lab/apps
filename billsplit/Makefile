@@ -4,6 +4,7 @@ build:
 	cd frontend && npm ci && npm run build
 	go build -o ../bin/billsplit .
 	go build -o ../bin/seed ./cmd/seed/
+	go build -o ../bin/e2e-test ./cmd/e2e-test/
 
 test:
 	go test ./...

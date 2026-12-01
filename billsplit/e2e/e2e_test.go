@@ -21,6 +21,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/fergalhk-lab/apps/billsplit/internal/e2e"
 	"github.com/fergalhk-lab/apps/billsplit/internal/testutil"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/network"
@@ -127,6 +128,15 @@ func TestE2E(t *testing.T) {
 		map[string]string{"username": cfg.User1.Username, "password": cfg.User1.Password}, nil)
 	apiCall(t, hc, http.MethodGet, cfg.BaseURL+"/api/groups", http.StatusOK, nil, &groupsOfUser1)
 	require.Empty(t, groupsOfUser1, "Run must leave no visible group")
+
+	out := runToCompletion(t, image, nw, map[string]string{
+		"E2E_BASE_URL":       "http://app:8080",
+		"E2E_USER1_USERNAME": cfg.User1.Username,
+		"E2E_USER1_PASSWORD": cfg.User1.Password,
+		"E2E_USER2_USERNAME": cfg.User2.Username,
+		"E2E_USER2_PASSWORD": cfg.User2.Password,
+	}, []string{"/usr/local/bin/e2e-test"})
+	assert.Contains(t, out, "PASS logout")
 }
 
 // apiCall sends a JSON request with hc, requires status want and decodes the
