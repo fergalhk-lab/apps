@@ -20,3 +20,9 @@ apps:
     tests:
       - name: go
         run: KUBEBUILDER_ASSETS="$(setup-envtest use 1.35.0 -p path)" go test -v ./capi-argocd-bootstrapper/...
+  - name: firewall-sync
+    path: firewall-sync/
+    image: 740994137039.dkr.ecr.eu-west-1.amazonaws.com/firewall-sync
+    tests:
+      - name: go
+        run: go test -v ./firewall-sync/...
