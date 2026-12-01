@@ -118,7 +118,11 @@ func (s *scenario) logout(ctx context.Context) error {
 			}
 		}
 		if !expired {
-			return r.errorf("user %d: no Set-Cookie that expires session: %q", i+1, r.header.Values("Set-Cookie"))
+			var seen []string // names and Max-Age only, never a value
+			for _, ck := range (&http.Response{Header: r.header}).Cookies() {
+				seen = append(seen, fmt.Sprintf("%s (Max-Age %d)", ck.Name, ck.MaxAge))
+			}
+			return r.errorf("user %d: no Set-Cookie that expires session: got %q", i+1, seen)
 		}
 		if _, err := c.expectStatus(ctx, http.MethodGet, "/api/groups", nil, http.StatusUnauthorized); err != nil {
 			return fmt.Errorf("user %d after logout: %w", i+1, err)

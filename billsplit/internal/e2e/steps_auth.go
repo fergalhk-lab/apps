@@ -58,11 +58,33 @@ func (s *scenario) auth(ctx context.Context) error {
 	if _, err := s.anon.expectStatus(ctx, http.MethodPost, "/api/auth/login", wrong, http.StatusUnauthorized); err != nil {
 		return err
 	}
-	if _, _, err := s.u1.login(ctx, s.cfg.User1); err != nil {
-		return fmt.Errorf("user 1: %w", err)
-	}
-	if _, _, err := s.u2.login(ctx, s.cfg.User2); err != nil {
-		return fmt.Errorf("user 2: %w", err)
+	for i, u := range []struct {
+		c     *client
+		creds Credentials
+	}{{s.u1, s.cfg.User1}, {s.u2, s.cfg.User2}} {
+		if _, _, err := u.c.login(ctx, u.creds); err != nil {
+			return fmt.Errorf("user %d: %w", i+1, err)
+		}
+		if err := u.c.requireSession(ctx); err != nil {
+			return fmt.Errorf("user %d: %w", i+1, err)
+		}
 	}
 	return nil
+}
+
+// requireSession requires that the app accepts the session cookie after login.
+// A Secure cookie does not travel over plain HTTP, so a wrong base URL scheme
+// shows up here and not as a 401 in a later step.
+func (c *client) requireSession(ctx context.Context) error {
+	r, err := c.do(ctx, http.MethodGet, "/api/groups", nil)
+	if err != nil {
+		return err
+	}
+	switch r.status {
+	case http.StatusOK:
+		return nil
+	case http.StatusUnauthorized:
+		return r.errorf("the app did not accept the session cookie after login; if the base URL uses http, use https or run the app with SECURE_COOKIE=false")
+	}
+	return r.mismatch("status", "200", fmt.Sprint(r.status))
 }

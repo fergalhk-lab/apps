@@ -21,6 +21,8 @@ The image contains the `e2e-test` binary. It reads these environment variables.
 | `E2E_FX_MAX_AGE` | no | `60h` |
 | `E2E_TIMEOUT` | no | `2m` |
 
+`E2E_BASE_URL` must use `https`, unless the instance runs with `SECURE_COOKIE=false`. The longest run time is `E2E_TIMEOUT` plus 30 seconds for cleanup.
+
 ```bash
 docker run --rm --entrypoint /usr/local/bin/e2e-test \
   -e E2E_BASE_URL=https://billsplit.example.com \

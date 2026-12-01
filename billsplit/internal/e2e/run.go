@@ -9,6 +9,10 @@ import (
 // defaultFXMaxAge is the default maximum age of the app's exchange rates.
 const defaultFXMaxAge = 60 * time.Hour
 
+// cleanupTimeout is the time that cleanup-after-failure gets, apart from the
+// run context. The run context may have passed its deadline.
+const cleanupTimeout = 30 * time.Second
+
 // Credentials are the login details of one user.
 type Credentials struct{ Username, Password string }
 
@@ -86,9 +90,23 @@ func Run(ctx context.Context, cfg Config) Report {
 		{"delete", s.deleteGroup},
 		{"logout", s.logout},
 	})
-	// After a failure past auth, remove the groups that this run made.
-	if auth, found := r.report.Step("auth"); !ok && found && auth.Status == StatusPass {
-		r.run(ctx, step{"cleanup-after-failure", s.cleanupOldRuns})
+	// After a failure past auth, remove the groups that this run made. Skip it
+	// when cleanup-old-runs failed (the same operation failed a moment ago) or
+	// when logout failed (user 1 has no session then).
+	if auth, found := r.report.Step("auth"); !ok && found && auth.Status == StatusPass && !failedStep(r.report, "cleanup-old-runs", "logout") {
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+		defer cancel()
+		r.run(cctx, step{"cleanup-after-failure", s.cleanupOldRuns})
 	}
 	return r.report
+}
+
+// failedStep reports whether one of the named steps failed in the report.
+func failedStep(rep Report, names ...string) bool {
+	for _, n := range names {
+		if st, found := rep.Step(n); found && st.Status == StatusFail {
+			return true
+		}
+	}
+	return false
 }
