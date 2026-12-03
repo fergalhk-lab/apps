@@ -9,8 +9,8 @@ import (
 
 func TestArgoCDSecretLabels(t *testing.T) {
 	fixed := map[string]string{
-		"argocd.argoproj.io/secret-type":   "cluster",
-		"capi-argocd-bootstrapper/managed": "true",
+		"argocd.argoproj.io/secret-type": "cluster",
+		"capi-bootstrapper/managed":      "true",
 	}
 	withFixed := func(extra map[string]string) map[string]string {
 		out := maps.Clone(fixed)
@@ -41,12 +41,12 @@ func TestArgoCDSecretLabels(t *testing.T) {
 		},
 		{
 			"excludes own prefix",
-			map[string]string{"capi-argocd-bootstrapper/other": "x", "env": "prod"},
+			map[string]string{"capi-bootstrapper/other": "x", "env": "prod"},
 			withFixed(map[string]string{"env": "prod"}),
 		},
 		{
 			"own labels win",
-			map[string]string{"capi-argocd-bootstrapper/managed": "false", "argocd.argoproj.io/secret-type": "repository"},
+			map[string]string{"capi-bootstrapper/managed": "false", "argocd.argoproj.io/secret-type": "repository"},
 			fixed,
 		},
 	}
