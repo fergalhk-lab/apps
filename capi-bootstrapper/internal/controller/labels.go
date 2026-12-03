@@ -10,7 +10,7 @@ const labelAppInstance = "app.kubernetes.io/instance"
 // Cluster label prefixes that are never copied to the ArgoCD secret.
 var excludedLabelPrefixes = []string{
 	"argocd.argoproj.io/",
-	"capi-argocd-bootstrapper/",
+	"capi-bootstrapper/",
 }
 
 // argoCDSecretLabels returns the labels for the ArgoCD cluster secret: the

@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/fergalhk-lab/apps/capi-argocd-bootstrapper/internal/kubeconfig"
+	"github.com/fergalhk-lab/apps/capi-bootstrapper/internal/kubeconfig"
 )
 
 var (
@@ -141,8 +141,8 @@ current-context: test-context
 			wantErr: true,
 		},
 		{
-			name:    "context not in map",
-			input:   []byte(`apiVersion: v1
+			name: "context not in map",
+			input: []byte(`apiVersion: v1
 kind: Config
 clusters: []
 users: []
@@ -202,7 +202,7 @@ contexts:
 		{
 			name:    "no current-context with no contexts",
 			wantErr: true,
-			input:   []byte(`apiVersion: v1
+			input: []byte(`apiVersion: v1
 kind: Config
 clusters: []
 users: []

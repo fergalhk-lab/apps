@@ -24,7 +24,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/fergalhk-lab/apps/capi-argocd-bootstrapper/internal/controller"
+	"github.com/fergalhk-lab/apps/capi-bootstrapper/internal/controller"
 )
 
 const testTimeout = 5 * time.Second
@@ -122,7 +122,7 @@ func makeKubeconfigSecret(ns, name, clusterName string, kcfg []byte) *corev1.Sec
 			Name:      name,
 			Namespace: ns,
 			Labels: map[string]string{
-				"caph.environment":               "owned",
+				"caph.environment":              "owned",
 				"cluster.x-k8s.io/cluster-name": clusterName,
 			},
 		},
@@ -167,7 +167,7 @@ func assertArgoCDSecretCreated(t *testing.T, clusterName, server string) *corev1
 
 	s, err := getArgoCDSecret(clusterName)
 	require.NoError(t, err)
-	require.Equal(t, "true", s.Labels["capi-argocd-bootstrapper/managed"])
+	require.Equal(t, "true", s.Labels["capi-bootstrapper/managed"])
 	require.Equal(t, "cluster", s.Labels["argocd.argoproj.io/secret-type"])
 	require.Equal(t, clusterName, string(s.Data["name"]))
 	require.Equal(t, server, string(s.Data["server"]))
@@ -186,8 +186,10 @@ func TestReconcileCreate(t *testing.T) {
 	secret := makeKubeconfigSecret("test-create", "alpha-kubeconfig", "alpha",
 		certKubeconfig("https://1.1.1.1:6443"))
 	require.NoError(t, k8sClient.Create(testCtx, secret))
-	t.Cleanup(func() { k8sClient.Delete(testCtx, secret) })                                                                                           //nolint:errcheck
-	t.Cleanup(func() { k8sClient.Delete(testCtx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "cluster-alpha", Namespace: "argocd"}}) }) //nolint:errcheck
+	t.Cleanup(func() { k8sClient.Delete(testCtx, secret) }) //nolint:errcheck
+	t.Cleanup(func() {
+		k8sClient.Delete(testCtx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "cluster-alpha", Namespace: "argocd"}})
+	}) //nolint:errcheck
 
 	assertArgoCDSecretCreated(t, "alpha", "https://1.1.1.1:6443")
 }
@@ -199,7 +201,7 @@ func TestReconcileInvalidKubeconfig(t *testing.T) {
 			Name:      "broken-kubeconfig",
 			Namespace: "test-invalid",
 			Labels: map[string]string{
-				"caph.environment":               "owned",
+				"caph.environment":              "owned",
 				"cluster.x-k8s.io/cluster-name": "broken",
 			},
 		},
@@ -219,8 +221,10 @@ func TestReconcileUpdate(t *testing.T) {
 	secret := makeKubeconfigSecret("test-update", "beta-kubeconfig", "beta",
 		certKubeconfig("https://2.2.2.2:6443"))
 	require.NoError(t, k8sClient.Create(testCtx, secret))
-	t.Cleanup(func() { k8sClient.Delete(testCtx, secret) })                                                                                        //nolint:errcheck
-	t.Cleanup(func() { k8sClient.Delete(testCtx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "cluster-beta", Namespace: "argocd"}}) }) //nolint:errcheck
+	t.Cleanup(func() { k8sClient.Delete(testCtx, secret) }) //nolint:errcheck
+	t.Cleanup(func() {
+		k8sClient.Delete(testCtx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "cluster-beta", Namespace: "argocd"}})
+	}) //nolint:errcheck
 
 	assertArgoCDSecretCreated(t, "beta", "https://2.2.2.2:6443")
 
@@ -239,7 +243,9 @@ func TestReconcileDelete(t *testing.T) {
 	secret := makeKubeconfigSecret("test-delete", "gamma-kubeconfig", "gamma",
 		certKubeconfig("https://4.4.4.4:6443"))
 	require.NoError(t, k8sClient.Create(testCtx, secret))
-	t.Cleanup(func() { k8sClient.Delete(testCtx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "cluster-gamma", Namespace: "argocd"}}) }) //nolint:errcheck
+	t.Cleanup(func() {
+		k8sClient.Delete(testCtx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "cluster-gamma", Namespace: "argocd"}})
+	}) //nolint:errcheck
 
 	assertArgoCDSecretCreated(t, "gamma", "https://4.4.4.4:6443")
 
@@ -256,8 +262,10 @@ func TestReconcileRestoreExternallyDeleted(t *testing.T) {
 	secret := makeKubeconfigSecret("test-restore-del", "delta-kubeconfig", "delta",
 		certKubeconfig("https://5.5.5.5:6443"))
 	require.NoError(t, k8sClient.Create(testCtx, secret))
-	t.Cleanup(func() { k8sClient.Delete(testCtx, secret) })                                                                                         //nolint:errcheck
-	t.Cleanup(func() { k8sClient.Delete(testCtx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "cluster-delta", Namespace: "argocd"}}) }) //nolint:errcheck
+	t.Cleanup(func() { k8sClient.Delete(testCtx, secret) }) //nolint:errcheck
+	t.Cleanup(func() {
+		k8sClient.Delete(testCtx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "cluster-delta", Namespace: "argocd"}})
+	}) //nolint:errcheck
 
 	assertArgoCDSecretCreated(t, "delta", "https://5.5.5.5:6443")
 
@@ -276,8 +284,10 @@ func TestReconcileRestoreExternallyModified(t *testing.T) {
 	secret := makeKubeconfigSecret("test-restore-mod", "epsilon-kubeconfig", "epsilon",
 		certKubeconfig("https://6.6.6.6:6443"))
 	require.NoError(t, k8sClient.Create(testCtx, secret))
-	t.Cleanup(func() { k8sClient.Delete(testCtx, secret) })                                                                                           //nolint:errcheck
-	t.Cleanup(func() { k8sClient.Delete(testCtx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "cluster-epsilon", Namespace: "argocd"}}) }) //nolint:errcheck
+	t.Cleanup(func() { k8sClient.Delete(testCtx, secret) }) //nolint:errcheck
+	t.Cleanup(func() {
+		k8sClient.Delete(testCtx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "cluster-epsilon", Namespace: "argocd"}})
+	}) //nolint:errcheck
 
 	assertArgoCDSecretCreated(t, "epsilon", "https://6.6.6.6:6443")
 
@@ -317,12 +327,12 @@ func TestReconcileUnmanagedConflict(t *testing.T) {
 	s, err := getArgoCDSecret("zeta")
 	require.NoError(t, err)
 	require.Equal(t, "https://original:6443", string(s.Data["server"]))
-	require.Empty(t, s.Labels["capi-argocd-bootstrapper/managed"])
+	require.Empty(t, s.Labels["capi-bootstrapper/managed"])
 }
 
 var fixedLabels = map[string]string{
-	"argocd.argoproj.io/secret-type":   "cluster",
-	"capi-argocd-bootstrapper/managed": "true",
+	"argocd.argoproj.io/secret-type": "cluster",
+	"capi-bootstrapper/managed":      "true",
 }
 
 func withFixed(extra map[string]string) map[string]string {

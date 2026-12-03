@@ -20,16 +20,16 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	"github.com/fergalhk-lab/apps/capi-argocd-bootstrapper/internal/kubeconfig"
+	"github.com/fergalhk-lab/apps/capi-bootstrapper/internal/kubeconfig"
 )
 
 const (
 	labelCAPHEnvironment  = "caph.environment"
 	labelClusterName      = "cluster.x-k8s.io/cluster-name"
-	labelManagedBy        = "capi-argocd-bootstrapper/managed"
+	labelManagedBy        = "capi-bootstrapper/managed"
 	labelArgoCDSecretType = "argocd.argoproj.io/secret-type"
-	annotationSourceNS   = "capi-argocd-bootstrapper/source-namespace"
-	annotationSourceName = "capi-argocd-bootstrapper/source-name"
+	annotationSourceNS    = "capi-bootstrapper/source-namespace"
+	annotationSourceName  = "capi-bootstrapper/source-name"
 )
 
 var clusterGVK = schema.GroupVersionKind{Group: "cluster.x-k8s.io", Version: "v1beta1", Kind: "Cluster"}
@@ -202,8 +202,10 @@ func isKubeconfigSecret(obj client.Object) bool {
 
 func kubeconfigPredicate() predicate.Predicate {
 	return predicate.Funcs{
-		CreateFunc:  func(e event.CreateEvent) bool { return isKubeconfigSecret(e.Object) },
-		UpdateFunc:  func(e event.UpdateEvent) bool { return isKubeconfigSecret(e.ObjectNew) || isKubeconfigSecret(e.ObjectOld) },
+		CreateFunc: func(e event.CreateEvent) bool { return isKubeconfigSecret(e.Object) },
+		UpdateFunc: func(e event.UpdateEvent) bool {
+			return isKubeconfigSecret(e.ObjectNew) || isKubeconfigSecret(e.ObjectOld)
+		},
 		DeleteFunc:  func(e event.DeleteEvent) bool { return isKubeconfigSecret(e.Object) },
 		GenericFunc: func(e event.GenericEvent) bool { return isKubeconfigSecret(e.Object) },
 	}

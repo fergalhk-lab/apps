@@ -12,7 +12,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
-	"github.com/fergalhk-lab/apps/capi-argocd-bootstrapper/internal/controller"
+	"github.com/fergalhk-lab/apps/capi-bootstrapper/internal/controller"
 )
 
 var scheme = runtime.NewScheme()
@@ -56,4 +56,3 @@ func main() {
 		log.Fatalf("manager: %v", err)
 	}
 }
-
