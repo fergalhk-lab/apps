@@ -1,8 +1,12 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"log"
+	"time"
+
+	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
@@ -12,6 +16,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
+	"github.com/fergalhk-lab/apps/capi-bootstrapper/api/v1alpha1"
+	"github.com/fergalhk-lab/apps/capi-bootstrapper/internal/awsiam"
+	"github.com/fergalhk-lab/apps/capi-bootstrapper/internal/clusterbootstrap"
 	"github.com/fergalhk-lab/apps/capi-bootstrapper/internal/controller"
 )
 
@@ -19,6 +26,7 @@ var scheme = runtime.NewScheme()
 
 func init() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
+	utilruntime.Must(v1alpha1.AddToScheme(scheme))
 }
 
 func main() {
@@ -43,6 +51,21 @@ func main() {
 		ArgoCDNamespace: argoCDNamespace,
 	}).SetupWithManager(mgr); err != nil {
 		log.Fatalf("setup controller: %v", err)
+	}
+
+	// LoadDefaultConfig does not need credentials. The reconciler reads the
+	// account ID on first use, so the manager starts without AWS credentials.
+	awsCfg, err := awsconfig.LoadDefaultConfig(context.Background())
+	if err != nil {
+		log.Fatalf("load AWS config: %v", err)
+	}
+	if err := (&clusterbootstrap.ClusterReconciler{
+		Client:         mgr.GetClient(),
+		Scheme:         mgr.GetScheme(),
+		IAM:            awsiam.New(awsCfg),
+		ResyncInterval: 10 * time.Minute,
+	}).SetupWithManager(mgr); err != nil {
+		log.Fatalf("setup cluster controller: %v", err)
 	}
 
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
