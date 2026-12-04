@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/aws/smithy-go"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -158,11 +159,23 @@ func (r *ClusterReconciler) reconcileDelete(ctx context.Context, c *v1alpha1.Clu
 
 // setAWSError records err in the condition and returns it, so that controller-runtime retries.
 func (r *ClusterReconciler) setAWSError(ctx context.Context, c *v1alpha1.Cluster, before *v1alpha1.ClusterStatus, err error) error {
-	r.setCondition(c, metav1.ConditionFalse, v1alpha1.ReasonAWSError, err.Error())
+	r.setCondition(c, metav1.ConditionFalse, v1alpha1.ReasonAWSError, conditionMessage(err))
 	if serr := r.writeStatus(ctx, c, before); serr != nil {
 		return errors.Join(err, serr)
 	}
 	return err
+}
+
+// conditionMessage returns a message for err that is the same on each retry.
+// The full SDK error text has a new request ID on each call. A new message
+// writes a new status, and the status event starts a reconcile at once with no
+// backoff.
+func conditionMessage(err error) string {
+	var apiErr smithy.APIError
+	if errors.As(err, &apiErr) {
+		return apiErr.ErrorCode() + ": " + apiErr.ErrorMessage()
+	}
+	return err.Error()
 }
 
 func (r *ClusterReconciler) setCondition(c *v1alpha1.Cluster, status metav1.ConditionStatus, reason, message string) {

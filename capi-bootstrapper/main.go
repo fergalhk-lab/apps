@@ -6,8 +6,6 @@ import (
 	"log"
 	"time"
 
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -53,16 +51,20 @@ func main() {
 		log.Fatalf("setup controller: %v", err)
 	}
 
-	// LoadDefaultConfig does not need credentials. The reconciler reads the
-	// account ID on first use, so the manager starts without AWS credentials.
-	awsCfg, err := awsconfig.LoadDefaultConfig(context.Background())
-	if err != nil {
-		log.Fatalf("load AWS config: %v", err)
+	// The reconciler reads the account ID on first use, so the manager starts
+	// without AWS credentials. If the AWS configuration does not load, only the
+	// Cluster objects fail, and the ArgoCD flow keeps running.
+	var oidcProviders clusterbootstrap.OIDCProviders
+	if awsCfg, err := awsiam.LoadConfig(context.Background()); err != nil {
+		log.Printf("AWS config unavailable, IAM OIDC providers will not reconcile: %v", err)
+		oidcProviders = awsiam.NewUnavailable(err)
+	} else {
+		oidcProviders = awsiam.New(awsCfg)
 	}
 	if err := (&clusterbootstrap.ClusterReconciler{
 		Client:         mgr.GetClient(),
 		Scheme:         mgr.GetScheme(),
-		IAM:            awsiam.New(awsCfg),
+		IAM:            oidcProviders,
 		ResyncInterval: 10 * time.Minute,
 	}).SetupWithManager(mgr); err != nil {
 		log.Fatalf("setup cluster controller: %v", err)

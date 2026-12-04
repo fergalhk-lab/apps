@@ -9,9 +9,11 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/aws/smithy-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -48,11 +50,12 @@ var (
 type fakeIAM struct {
 	mu        sync.Mutex
 	providers map[string]*awsiam.Provider
-	getErrs   map[string]error
+	getErrs   map[string]func() error
+	getCalls  map[string]int
 }
 
 func newFakeIAM() *fakeIAM {
-	return &fakeIAM{providers: map[string]*awsiam.Provider{}, getErrs: map[string]error{}}
+	return &fakeIAM{providers: map[string]*awsiam.Provider{}, getErrs: map[string]func() error{}, getCalls: map[string]int{}}
 }
 
 func (f *fakeIAM) AccountID(context.Context) (string, error) { return accountID, nil }
@@ -60,8 +63,9 @@ func (f *fakeIAM) AccountID(context.Context) (string, error) { return accountID,
 func (f *fakeIAM) Get(_ context.Context, arn string) (*awsiam.Provider, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.getErrs[arn]; err != nil {
-		return nil, err
+	f.getCalls[arn]++
+	if errFn := f.getErrs[arn]; errFn != nil {
+		return nil, errFn()
 	}
 	p, ok := f.providers[arn]
 	if !ok {
@@ -109,10 +113,16 @@ func (f *fakeIAM) seed(issuerURL string, clientIDs []string, tags map[string]str
 	return arn
 }
 
-func (f *fakeIAM) setGetErr(arn string, err error) {
+func (f *fakeIAM) setGetErr(arn string, errFn func() error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.getErrs[arn] = err
+	f.getErrs[arn] = errFn
+}
+
+func (f *fakeIAM) getCallCount(arn string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.getCalls[arn]
 }
 
 func (f *fakeIAM) provider(arn string) *awsiam.Provider {
@@ -368,10 +378,34 @@ func TestNoAWSSpec(t *testing.T) {
 func TestAWSErrorSetsCondition(t *testing.T) {
 	ns := newNamespace(t)
 	url := issuerURL(ns)
-	fake.setGetErr(awsiam.ProviderARN(accountID, url), errors.New("access denied"))
+	fake.setGetErr(awsiam.ProviderARN(accountID, url), func() error { return errors.New("access denied") })
 	createCluster(t, ns, "a", url)
 
 	c := waitForCondition(t, ns, "a", metav1.ConditionFalse, v1alpha1.ReasonAWSError)
 	cond := meta.FindStatusCondition(c.Status.Conditions, v1alpha1.ConditionIAMOIDCProviderReady)
 	assert.Contains(t, cond.Message, "access denied")
+}
+
+// TestAWSAPIErrorDoesNotLoop checks that an AWS API error with a new request ID
+// on each call does not write a new status each time. A new status starts a new
+// reconcile at once, with no backoff.
+func TestAWSAPIErrorDoesNotLoop(t *testing.T) {
+	ns := newNamespace(t)
+	url := issuerURL(ns)
+	arn := awsiam.ProviderARN(accountID, url)
+	var n atomic.Int64
+	fake.setGetErr(arn, func() error {
+		return fmt.Errorf("operation error IAM: GetOpenIDConnectProvider, RequestID: req-%d, %w",
+			n.Add(1), &smithy.GenericAPIError{Code: "AccessDenied", Message: "not authorized"})
+	})
+	createCluster(t, ns, "a", url)
+
+	c := waitForCondition(t, ns, "a", metav1.ConditionFalse, v1alpha1.ReasonAWSError)
+	cond := meta.FindStatusCondition(c.Status.Conditions, v1alpha1.ConditionIAMOIDCProviderReady)
+	assert.Equal(t, "AccessDenied: not authorized", cond.Message)
+
+	// With the rate limiter, about 10 calls happen in 2 seconds. A status-write loop makes hundreds.
+	start := fake.getCallCount(arn)
+	time.Sleep(2 * time.Second)
+	assert.Less(t, fake.getCallCount(arn)-start, 30)
 }
