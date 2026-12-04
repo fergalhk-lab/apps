@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"log"
+	"time"
 
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
@@ -12,6 +14,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
+	"github.com/fergalhk-lab/apps/capi-bootstrapper/api/v1alpha1"
+	"github.com/fergalhk-lab/apps/capi-bootstrapper/internal/awsiam"
+	"github.com/fergalhk-lab/apps/capi-bootstrapper/internal/clusterbootstrap"
 	"github.com/fergalhk-lab/apps/capi-bootstrapper/internal/controller"
 )
 
@@ -19,6 +24,7 @@ var scheme = runtime.NewScheme()
 
 func init() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
+	utilruntime.Must(v1alpha1.AddToScheme(scheme))
 }
 
 func main() {
@@ -43,6 +49,25 @@ func main() {
 		ArgoCDNamespace: argoCDNamespace,
 	}).SetupWithManager(mgr); err != nil {
 		log.Fatalf("setup controller: %v", err)
+	}
+
+	// The reconciler reads the account ID on first use, so the manager starts
+	// without AWS credentials. If the AWS configuration does not load, only the
+	// Cluster objects fail, and the ArgoCD flow keeps running.
+	var oidcProviders clusterbootstrap.OIDCProviders
+	if awsCfg, err := awsiam.LoadConfig(context.Background()); err != nil {
+		log.Printf("AWS config unavailable, IAM OIDC providers will not reconcile: %v", err)
+		oidcProviders = awsiam.NewUnavailable(err)
+	} else {
+		oidcProviders = awsiam.New(awsCfg)
+	}
+	if err := (&clusterbootstrap.ClusterReconciler{
+		Client:         mgr.GetClient(),
+		Scheme:         mgr.GetScheme(),
+		IAM:            oidcProviders,
+		ResyncInterval: 10 * time.Minute,
+	}).SetupWithManager(mgr); err != nil {
+		log.Fatalf("setup cluster controller: %v", err)
 	}
 
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
