@@ -71,6 +71,20 @@ func TestPush_Rejected(t *testing.T) {
 	require.ErrorIs(t, err, ErrRejected)
 }
 
+func TestPush_OtherFailureIsNotRejected(t *testing.T) {
+	ctx := context.Background()
+	url := gittest.BareRemote(t)
+	hook := filepath.Join(strings.TrimPrefix(url, "file://"), "hooks", "pre-receive")
+	require.NoError(t, os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755))
+
+	x := clone(t, url)
+	writeFile(t, x, "x.txt", "x")
+	require.NoError(t, x.CommitAll(ctx, "x"))
+	err := x.Push(ctx, "main")
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, ErrRejected)
+}
+
 func TestForcePush_OverwritesBranch(t *testing.T) {
 	ctx := context.Background()
 	url := gittest.BareRemote(t)
@@ -86,6 +100,7 @@ func TestForcePush_OverwritesBranch(t *testing.T) {
 
 	head := gittest.Run(t, y.Dir, "rev-parse", "HEAD")
 	out := gittest.Run(t, y.Dir, "ls-remote", "origin", "refs/heads/release/app")
+	require.NotEmpty(t, out)
 	assert.Equal(t, head, strings.Fields(out)[0])
 }
 
