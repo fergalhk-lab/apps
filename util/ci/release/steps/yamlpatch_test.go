@@ -67,7 +67,7 @@ func TestYAMLPatch_NonScalar(t *testing.T) {
 	}
 }
 
-func TestYAMLPatch_ParentNotMapping(t *testing.T) {
+func TestYAMLPatch_IndexIntoListFails(t *testing.T) {
 	got, changed, err := patch(t, nested, ".other.x", "x")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), ".other.x")
@@ -174,8 +174,7 @@ func TestYAMLPatch_ListIndex(t *testing.T) {
 	got, changed, err := patch(t, services, ".services[1].image.tag", "abc123")
 	require.NoError(t, err)
 	assert.True(t, changed)
-	assert.Contains(t, got, "tag: old-a   # a")
-	assert.Contains(t, got, `tag: "abc123"   # b`)
+	assert.Equal(t, strings.Replace(services, "old-b", `"abc123"`, 1), got)
 }
 
 func TestYAMLPatch_MultipleMatches(t *testing.T) {
@@ -211,7 +210,48 @@ func TestYAMLPatch_FollowsAlias(t *testing.T) {
 
 func TestYAMLPatch_InvalidJQ(t *testing.T) {
 	got, changed, err := patch(t, nested, ".image[", "abc123")
-	require.Error(t, err)
+	require.ErrorContains(t, err, "invalid jq expression")
 	assert.False(t, changed)
 	assert.Equal(t, nested, got)
+}
+
+func TestYAMLPatch_NegativeListIndex(t *testing.T) {
+	got, changed, err := patch(t, services, ".services[-1].image.tag", "abc123")
+	require.NoError(t, err)
+	assert.True(t, changed)
+	assert.Equal(t, strings.Replace(services, "old-b", `"abc123"`, 1), got)
+}
+
+func TestYAMLPatch_NegativeListIndexOutOfRange(t *testing.T) {
+	got, changed, err := patch(t, services, ".services[-3].image.tag", "abc123")
+	require.ErrorContains(t, err, "not found")
+	assert.False(t, changed)
+	assert.Equal(t, services, got)
+}
+
+func TestYAMLPatch_AnchoredScalarThroughAlias(t *testing.T) {
+	got, changed, err := patch(t, "a: &x \"old\" # c\nb: *x\n", ".b", "abc123")
+	require.NoError(t, err)
+	assert.True(t, changed)
+	assert.Equal(t, "a: &x \"abc123\" # c\nb: *x\n", got)
+}
+
+func TestYAMLPatch_AnchoredScalarDirect(t *testing.T) {
+	got, changed, err := patch(t, "a: &x old\n", ".a", "abc123")
+	require.NoError(t, err)
+	assert.True(t, changed)
+	assert.Equal(t, "a: &x \"abc123\"\n", got)
+}
+
+func TestYAMLPatch_TaggedAnchoredScalar(t *testing.T) {
+	for in, want := range map[string]string{
+		"a: !!str &x old # c\n":  "a: !!str &x \"abc123\" # c\n",
+		"a: &x !foo 'old' # c\n": "a: &x !foo \"abc123\" # c\n",
+		"a: !!str old\n":         "a: !!str \"abc123\"\n",
+	} {
+		got, changed, err := patch(t, in, ".a", "abc123")
+		require.NoError(t, err, in)
+		assert.True(t, changed, in)
+		assert.Equal(t, want, got, in)
+	}
 }
