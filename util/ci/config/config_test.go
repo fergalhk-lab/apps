@@ -138,6 +138,7 @@ func TestValidate_InvalidStepFields(t *testing.T) {
 		"empty patch path":     {patch("", ".a", "v"), "path"},
 		"key unclosed bracket": {patch("a.yaml", ".image[", "v"), "not a valid jq expression"},
 		"key empty segment":    {patch("a.yaml", ".image..tag", "v"), "not a valid jq expression"},
+		"key undefined func":   {patch("a.yaml", "image.tag", "v"), "not a valid jq expression"},
 		"empty value":          {patch("a.yaml", ".a", ""), "value"},
 	} {
 		t.Run(name, func(t *testing.T) {
