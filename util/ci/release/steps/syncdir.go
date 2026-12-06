@@ -73,6 +73,11 @@ func scanTree(root string) (tree, error) {
 }
 
 func (s syncDirectory) Apply(targetRoot string) (bool, error) {
+	for field, v := range map[string]string{"source": s.dir.Source, "destination": s.dir.Destination} {
+		if c := filepath.Clean(v); c == "." || !filepath.IsLocal(c) {
+			return false, fmt.Errorf("step %q: %s %q must be a local path below the repository root", s.name, field, v)
+		}
+	}
 	src := filepath.Join(s.sourceRoot, s.dir.Source)
 	dst := filepath.Join(targetRoot, s.dir.Destination)
 

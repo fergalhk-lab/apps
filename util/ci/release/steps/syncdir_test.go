@@ -150,3 +150,24 @@ func TestSyncDirectory_LeavesSiblingsAlone(t *testing.T) {
 	assert.FileExists(t, filepath.Join(tgt, "chart/values.yaml"))
 	assert.FileExists(t, filepath.Join(tgt, "chart/crds/a"))
 }
+
+func TestSyncDirectory_RejectsNonLocalPaths(t *testing.T) {
+	cases := map[string]config.SyncDirectory{
+		"destination parent": {Source: "src", Destination: "../x"},
+		"destination dot":    {Source: "src", Destination: "."},
+		"source parent":      {Source: "../x", Destination: "chart/crds"},
+	}
+	for name, d := range cases {
+		t.Run(name, func(t *testing.T) {
+			base := t.TempDir()
+			srcRoot, tgt := filepath.Join(base, "apps"), filepath.Join(base, "target")
+			writeTree(t, filepath.Join(srcRoot, "src"), map[string]string{"a": "1"})
+			writeTree(t, filepath.Join(base, "x"), map[string]string{"keep": "k"})
+			writeTree(t, tgt, map[string]string{"other": "o"})
+			_, err := NewSyncDirectory("s", d, srcRoot).Apply(tgt)
+			require.ErrorContains(t, err, `step "s"`)
+			assert.Equal(t, map[string]string{"keep": "k"}, readTree(t, filepath.Join(base, "x")))
+			assert.Equal(t, map[string]string{"other": "o"}, readTree(t, tgt))
+		})
+	}
+}
