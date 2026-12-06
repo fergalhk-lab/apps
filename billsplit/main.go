@@ -17,6 +17,7 @@ import (
 	"github.com/fergalhk-lab/apps/billsplit/internal/config"
 	"github.com/fergalhk-lab/apps/billsplit/internal/dependencies"
 	"github.com/fergalhk-lab/apps/billsplit/internal/fxrates"
+	"github.com/fergalhk-lab/apps/billsplit/internal/googleauth"
 	"github.com/fergalhk-lab/apps/billsplit/internal/handler"
 	"github.com/fergalhk-lab/apps/billsplit/internal/middleware"
 	"github.com/fergalhk-lab/apps/billsplit/internal/service"
@@ -26,6 +27,7 @@ import (
 
 // frontend/dist is populated by `npm run build` in billsplit/frontend/.
 // Use `make build` (not `go build` directly) to ensure the frontend is built first.
+//
 //go:embed frontend/dist
 var frontendDist embed.FS
 
@@ -33,6 +35,10 @@ func main() {
 	cfg, err := config.Load()
 	if err != nil {
 		log.Fatalf("config: %v", err)
+	}
+
+	if cfg.GoogleClientID == "" {
+		log.Fatalf("config: GOOGLE_CLIENT_ID is required")
 	}
 
 	zapCfg := zap.NewProductionConfig()
@@ -51,7 +57,7 @@ func main() {
 	store := localstore.NewS3Store(s3Client, cfg.S3Bucket)
 
 	svc := handler.Services{
-		Auth:        service.NewAuthService(store, nil, cfg.JWTSecret, cfg.AuthExpiry, logger),
+		Auth:        service.NewAuthService(store, googleauth.NewVerifier(context.Background(), cfg.GoogleClientID), cfg.JWTSecret, cfg.AuthExpiry, logger),
 		Groups:      service.NewGroupService(store, logger),
 		Expenses:    service.NewExpenseService(store, logger),
 		Settlements: service.NewSettlementService(store, logger),
@@ -59,7 +65,7 @@ func main() {
 		FXRates:     fxrates.NewCache(store, logger),
 	}
 
-	apiRouter := handler.NewRouter(svc, logger, cfg.SecureCookie, "")
+	apiRouter := handler.NewRouter(svc, logger, cfg.SecureCookie, cfg.GoogleClientID)
 
 	distFS, err := fs.Sub(frontendDist, "frontend/dist")
 	if err != nil {
