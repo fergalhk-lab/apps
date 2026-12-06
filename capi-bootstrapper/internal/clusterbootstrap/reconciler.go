@@ -17,7 +17,9 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/fergalhk-lab/apps/capi-bootstrapper/api/v1alpha1"
 )
@@ -76,11 +78,17 @@ func (r *ClusterReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		log.FromContext(ctx).Info("wrote ACK OpenIDConnectProvider", "operation", op)
 	}
 
-	if arn, ok := providerARN(p); ok {
+	// The ARN stays in status while ACK knows it, also during an ACK error,
+	// because the provider still exists and its ARN cannot change.
+	arn := providerARN(p)
+	if arn != "" {
 		c.Status.AWS = &v1alpha1.AWSStatus{OIDCProviderARN: arn}
-		r.setCondition(&c, metav1.ConditionTrue, v1alpha1.ReasonCreated, "")
 	} else {
 		c.Status.AWS = nil
+	}
+	if arn != "" && isSynced(p) {
+		r.setCondition(&c, metav1.ConditionTrue, v1alpha1.ReasonCreated, "")
+	} else {
 		r.setCondition(&c, metav1.ConditionFalse, v1alpha1.ReasonProviderNotReady, notReadyMessage(p))
 	}
 	return ctrl.Result{}, r.writeStatus(ctx, &c, before)
@@ -103,17 +111,19 @@ func (r *ClusterReconciler) mutateProvider(c *v1alpha1.Cluster, p *ackiam.OpenID
 	return controllerutil.SetControllerReference(c, p, r.Scheme)
 }
 
-// providerARN returns the ARN when the ACK IAM controller reports the object as synced.
-func providerARN(p *ackiam.OpenIDConnectProvider) (string, bool) {
-	synced := ackCondition(p, ackv1alpha1.ConditionTypeResourceSynced)
-	if synced == nil || synced.Status != corev1.ConditionTrue {
-		return "", false
-	}
+// providerARN returns the ARN that the ACK IAM controller recorded, or "".
+func providerARN(p *ackiam.OpenIDConnectProvider) string {
 	md := p.Status.ACKResourceMetadata
-	if md == nil || md.ARN == nil || *md.ARN == "" {
-		return "", false
+	if md == nil || md.ARN == nil {
+		return ""
 	}
-	return string(*md.ARN), true
+	return string(*md.ARN)
+}
+
+// isSynced tells if the ACK IAM controller reports the object as synced with AWS.
+func isSynced(p *ackiam.OpenIDConnectProvider) bool {
+	cond := ackCondition(p, ackv1alpha1.ConditionTypeResourceSynced)
+	return cond != nil && cond.Status == corev1.ConditionTrue
 }
 
 // notReadyMessage returns the message of the ACK condition that explains why the provider is not ready.
@@ -162,12 +172,16 @@ func (r *ClusterReconciler) writeStatus(ctx context.Context, c *v1alpha1.Cluster
 }
 
 // SetupWithManager registers the controller with the manager. A change to an
-// owned ACK object, such as a status update from the ACK IAM controller, starts
-// a reconcile of its Cluster.
+// ACK object starts a reconcile of the Cluster with the same namespace and
+// name. The watch does not use the owner reference, so that the deletion of
+// an object that the Cluster does not own also starts a reconcile.
 func (r *ClusterReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&v1alpha1.Cluster{}).
-		Owns(&ackiam.OpenIDConnectProvider{}).
+		Watches(&ackiam.OpenIDConnectProvider{}, handler.EnqueueRequestsFromMapFunc(
+			func(_ context.Context, o client.Object) []reconcile.Request {
+				return []reconcile.Request{{NamespacedName: client.ObjectKeyFromObject(o)}}
+			})).
 		Named("bootstrap-cluster").
 		Complete(r)
 }

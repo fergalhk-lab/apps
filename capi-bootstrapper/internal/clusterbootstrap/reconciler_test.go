@@ -242,9 +242,32 @@ func TestReadyGoesFalse(t *testing.T) {
 	setACKStatus(t, c, providerARN(ns), ackCondition(ackv1alpha1.ConditionTypeResourceSynced, corev1.ConditionTrue, ""))
 	waitForCondition(t, c, metav1.ConditionTrue, v1alpha1.ReasonCreated, "")
 
+	// The provider still exists, and its ARN cannot change, so the ARN stays in status.
 	setACKStatus(t, c, providerARN(ns), ackCondition(ackv1alpha1.ConditionTypeResourceSynced, corev1.ConditionFalse, "sync failed"))
 	got := waitForCondition(t, c, metav1.ConditionFalse, v1alpha1.ReasonProviderNotReady, "sync failed")
-	assert.Nil(t, got.Status.AWS)
+	require.NotNil(t, got.Status.AWS)
+	assert.Equal(t, providerARN(ns), got.Status.AWS.OIDCProviderARN)
+}
+
+func TestRecoversWhenConflictRemoved(t *testing.T) {
+	ns := newNamespace(t)
+	url := issuerURL(ns)
+	existing := &ackiam.OpenIDConnectProvider{
+		ObjectMeta: metav1.ObjectMeta{Name: "prod-1", Namespace: ns},
+		Spec:       ackiam.OpenIDConnectProviderSpec{URL: &url},
+	}
+	require.NoError(t, k8sClient.Create(context.Background(), existing))
+
+	c := newCluster(t, ns, url)
+	waitForCondition(t, c, metav1.ConditionFalse, v1alpha1.ReasonProviderNotOwned, "")
+
+	require.NoError(t, k8sClient.Delete(context.Background(), existing))
+
+	waitForCondition(t, c, metav1.ConditionFalse, v1alpha1.ReasonProviderNotReady, "")
+	p := getProvider(t, c)
+	owner := metav1.GetControllerOf(p)
+	require.NotNil(t, owner)
+	assert.Equal(t, c.UID, owner.UID)
 }
 
 func TestNotOwned(t *testing.T) {
@@ -274,8 +297,9 @@ func TestRestoresDriftedSpec(t *testing.T) {
 	c := newCluster(t, ns, issuerURL(ns))
 	p := getProvider(t, c)
 
-	other := "other"
+	other, key, value := "other", "team", "x"
 	p.Spec.ClientIDs = []*string{&other}
+	p.Spec.Tags = []*ackiam.Tag{{Key: &key, Value: &value}}
 	require.NoError(t, k8sClient.Update(context.Background(), p))
 
 	require.EventuallyWithT(t, func(ct *assert.CollectT) {
@@ -283,6 +307,9 @@ func TestRestoresDriftedSpec(t *testing.T) {
 		require.NoError(ct, k8sClient.Get(context.Background(), client.ObjectKeyFromObject(c), got))
 		require.Len(ct, got.Spec.ClientIDs, 1)
 		assert.Equal(ct, clusterbootstrap.ClientIDSTS, *got.Spec.ClientIDs[0])
+		require.Len(ct, got.Spec.Tags, 1)
+		assert.Equal(ct, clusterbootstrap.TagCluster, *got.Spec.Tags[0].Key)
+		assert.Equal(ct, ns+"/prod-1", *got.Spec.Tags[0].Value)
 	}, timeout, tick)
 }
 
