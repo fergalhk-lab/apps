@@ -164,7 +164,7 @@ func (a App) validate() []error {
 				if !localPath(p.Path) {
 					errs = append(errs, fmt.Errorf("%s: yamlPatch path %q must be a local path below the repository root", stepWhere, p.Path))
 				}
-				if _, err := gojq.Parse(p.Key); err != nil {
+				if err := validJQ(p.Key); err != nil {
 					errs = append(errs, fmt.Errorf("%s: yamlPatch key %q is not a valid jq expression: %w", stepWhere, p.Key, err))
 				}
 				if p.Value == "" {
@@ -188,6 +188,16 @@ func localPath(p string) bool {
 		}
 	}
 	return true
+}
+
+// validJQ reports an error if key does not parse and compile as a jq expression.
+func validJQ(key string) error {
+	q, err := gojq.Parse(key)
+	if err != nil {
+		return err
+	}
+	_, err = gojq.Compile(q)
+	return err
 }
 
 // AllWatchPaths returns the paths whose changes should trigger this app's pipeline.
