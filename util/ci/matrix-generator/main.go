@@ -43,9 +43,12 @@ func main() {
 	}
 
 	selected := changedApps(cfg.Apps, files, all)
-	if all {
+	switch {
+	case all:
 		fmt.Fprintln(os.Stderr, "changed apps: all apps")
-	} else {
+	case len(selected) == 0:
+		fmt.Fprintln(os.Stderr, "changed apps: none")
+	default:
 		names := make([]string, 0, len(selected))
 		for name := range selected {
 			names = append(names, name)
