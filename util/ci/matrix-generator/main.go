@@ -15,7 +15,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	matrix := buildMatrix(cfg)
+	matrix := buildMatrix(cfg, changedApps(cfg.Apps, nil, true))
 	out, err := json.Marshal(matrix)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error encoding matrix: %v\n", err)
