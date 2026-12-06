@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path"
+	"path/filepath"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -151,20 +151,51 @@ func (a App) validate() []error {
 			if (s.YAMLPatch == nil) == (s.SyncDirectory == nil) {
 				errs = append(errs, fmt.Errorf("%s: must set exactly one of yamlPatch or syncDirectory", stepWhere))
 			}
-			if s.SyncDirectory != nil && !validDestination(s.SyncDirectory.Destination) {
-				errs = append(errs, fmt.Errorf("%s: invalid syncDirectory destination %q", stepWhere, s.SyncDirectory.Destination))
+			if d := s.SyncDirectory; d != nil {
+				if !localPath(d.Source) {
+					errs = append(errs, fmt.Errorf("%s: syncDirectory source %q must be a local path below the repository root", stepWhere, d.Source))
+				}
+				if !localPath(d.Destination) {
+					errs = append(errs, fmt.Errorf("%s: syncDirectory destination %q must be a local path below the repository root", stepWhere, d.Destination))
+				}
+			}
+			if p := s.YAMLPatch; p != nil {
+				if !localPath(p.Path) {
+					errs = append(errs, fmt.Errorf("%s: yamlPatch path %q must be a local path below the repository root", stepWhere, p.Path))
+				}
+				if !validKey(p.Key) {
+					errs = append(errs, fmt.Errorf("%s: yamlPatch key %q must be a dotted path starting with \".\", such as .image.tag", stepWhere, p.Key))
+				}
+				if p.Value == "" {
+					errs = append(errs, fmt.Errorf("%s: yamlPatch value is required", stepWhere))
+				}
 			}
 		}
 	}
 	return errs
 }
 
-func validDestination(dst string) bool {
-	if c := path.Clean(dst); c == "." || c == "/" {
+// localPath reports whether p names a path strictly below a root: relative, not the root
+// itself, and with no ".." element.
+func localPath(p string) bool {
+	if c := filepath.Clean(p); c == "." || !filepath.IsLocal(c) {
 		return false
 	}
-	for _, el := range strings.Split(dst, "/") {
+	for _, el := range strings.Split(filepath.ToSlash(p), "/") {
 		if el == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// validKey reports whether key is a dotted path of map keys that starts with ".".
+func validKey(key string) bool {
+	if !strings.HasPrefix(key, ".") {
+		return false
+	}
+	for _, part := range strings.Split(key[1:], ".") {
+		if part == "" {
 			return false
 		}
 	}

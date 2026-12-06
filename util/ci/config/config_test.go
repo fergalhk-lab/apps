@@ -17,7 +17,7 @@ func validApp() App {
 			Repository:     "github.com/fergalhk-lab/core-infrastructure",
 			UpdateStrategy: DirectPush,
 			Steps: []ReleaseStep{
-				{Name: "patch", YAMLPatch: &YAMLPatch{Path: "a.yaml", Key: "image.tag", Value: "x"}},
+				{Name: "patch", YAMLPatch: &YAMLPatch{Path: "a.yaml", Key: ".image.tag", Value: "x"}},
 				{Name: "sync", SyncDirectory: &SyncDirectory{Source: "src", Destination: "dst"}},
 			},
 		}},
@@ -115,6 +115,36 @@ func TestValidate_BadDestination(t *testing.T) {
 				SyncDirectory: &SyncDirectory{Source: "src", Destination: dst},
 			}}
 			require.Error(t, cfgWith(app).Validate())
+		})
+	}
+}
+
+func TestValidate_InvalidStepFields(t *testing.T) {
+	sync := func(src, dst string) ReleaseStep {
+		return ReleaseStep{Name: "s", SyncDirectory: &SyncDirectory{Source: src, Destination: dst}}
+	}
+	patch := func(path, key, value string) ReleaseStep {
+		return ReleaseStep{Name: "s", YAMLPatch: &YAMLPatch{Path: path, Key: key, Value: value}}
+	}
+	for name, tc := range map[string]struct {
+		step ReleaseStep
+		want string
+	}{
+		"absolute destination": {sync("src", "/abs"), "destination"},
+		"parent source":        {sync("../src", "dst"), "source"},
+		"dot source":           {sync(".", "dst"), "source"},
+		"parent patch path":    {patch("../x", ".a", "v"), "path"},
+		"absolute patch path":  {patch("/x", ".a", "v"), "path"},
+		"empty patch path":     {patch("", ".a", "v"), "path"},
+		"key without dot":      {patch("a.yaml", "image.tag", "v"), "key"},
+		"key empty segment":    {patch("a.yaml", ".image..tag", "v"), "key"},
+		"key only dot":         {patch("a.yaml", ".", "v"), "key"},
+		"empty value":          {patch("a.yaml", ".a", ""), "value"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app := validApp()
+			app.ReleaseSteps[0].Steps = []ReleaseStep{tc.step}
+			require.ErrorContains(t, cfgWith(app).Validate(), tc.want)
 		})
 	}
 }
