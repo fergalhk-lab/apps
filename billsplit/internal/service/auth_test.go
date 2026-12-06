@@ -325,3 +325,28 @@ func TestLinkGoogleEmail_EmailOnOtherUser(t *testing.T) {
 	err := auth.LinkGoogleEmail(ctx, "alice", "X@example.com")
 	require.ErrorIs(t, err, service.ErrEmailTaken)
 }
+
+func TestGoogle_EmptySubIsInvalidToken(t *testing.T) {
+	auth, invites, fake, st := newGoogleAuth(t)
+	ctx := context.Background()
+	seedLegacyUsers(t, st, "alice", "bob")
+	fake.Set("t", service.GoogleIdentity{Sub: ""})
+
+	_, err := auth.LoginWithGoogle(ctx, "t")
+	require.ErrorIs(t, err, service.ErrInvalidToken)
+	_, err = auth.RegisterWithGoogle(ctx, "t", "carol", newInvite(t, invites, false))
+	require.ErrorIs(t, err, service.ErrInvalidToken)
+}
+
+func TestLinkGoogleEmail_RelinkBeforeFirstSignIn(t *testing.T) {
+	auth, _, fake, st := newGoogleAuth(t)
+	ctx := context.Background()
+	seedLegacyUsers(t, st, "alice")
+	require.NoError(t, auth.LinkGoogleEmail(ctx, "alice", "wrong@example.com"))
+	require.NoError(t, auth.LinkGoogleEmail(ctx, "alice", "right@example.com"))
+	fake.Set("t", service.GoogleIdentity{Sub: "s1", Email: "right@example.com", EmailVerified: true})
+
+	sess, err := auth.LoginWithGoogle(ctx, "t")
+	require.NoError(t, err)
+	assert.Equal(t, "alice", sess.Claims.Username)
+}

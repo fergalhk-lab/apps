@@ -217,6 +217,9 @@ func (a *AuthService) verify(ctx context.Context, idToken string) (GoogleIdentit
 	if err != nil {
 		return GoogleIdentity{}, fmt.Errorf("%w: %v", ErrInvalidToken, err)
 	}
+	if id.Sub == "" {
+		return GoogleIdentity{}, fmt.Errorf("%w: missing subject", ErrInvalidToken)
+	}
 	return id, nil
 }
 
@@ -357,7 +360,7 @@ func (a *AuthService) LinkGoogleEmail(ctx context.Context, username, email strin
 		if target < 0 {
 			return nil, ErrUserNotFound
 		}
-		if ud.Users[target].GoogleSub != "" || ud.Users[target].GoogleEmail != "" {
+		if ud.Users[target].GoogleSub != "" {
 			return nil, ErrAlreadyLinked
 		}
 		ud.Users[target].GoogleEmail = email
