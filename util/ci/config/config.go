@@ -2,6 +2,7 @@
 package config
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -72,18 +73,20 @@ type Repository struct {
 	Name  string
 }
 
-// Load reads, parses and validates the config file at path.
-func Load(path string) (Config, error) {
-	data, err := os.ReadFile(path)
+// Load reads, parses and validates the config file at file. Unknown keys are an error.
+func Load(file string) (Config, error) {
+	data, err := os.ReadFile(file)
 	if err != nil {
-		return Config{}, fmt.Errorf("reading %s: %w", path, err)
+		return Config{}, fmt.Errorf("reading %s: %w", file, err)
 	}
 	var cfg Config
-	if err := yaml.Unmarshal(data, &cfg); err != nil {
-		return Config{}, fmt.Errorf("parsing %s: %w", path, err)
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&cfg); err != nil {
+		return Config{}, fmt.Errorf("parsing %s: %w", file, err)
 	}
 	if err := cfg.Validate(); err != nil {
-		return Config{}, fmt.Errorf("validating %s: %w", path, err)
+		return Config{}, fmt.Errorf("validating %s: %w", file, err)
 	}
 	return cfg, nil
 }
