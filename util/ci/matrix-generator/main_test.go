@@ -2,10 +2,15 @@ package main
 
 import (
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/fergalhk-lab/apps/util/ci/config"
 )
 
-func baseConfig() Config {
-	cfg := Config{}
+func baseConfig() config.Config {
+	cfg := config.Config{}
 	cfg.Common.ECR.ImagePrefix = "123456789.dkr.ecr.eu-west-1.amazonaws.com/apps"
 	cfg.Common.ECR.Region = "eu-west-1"
 	cfg.Common.ECR.PushIAMRoleARN = "arn:aws:iam::123456789:role/gh-ecr"
@@ -14,11 +19,11 @@ func baseConfig() Config {
 
 func TestBuildMatrix_SingleApp(t *testing.T) {
 	cfg := baseConfig()
-	cfg.Apps = []App{
+	cfg.Apps = []config.App{
 		{
 			Name: "myapp",
 			Path: "myapp/",
-			Tests: []Test{
+			Tests: []config.Test{
 				{Name: "go", Run: "go test ./..."},
 			},
 		},
@@ -26,55 +31,29 @@ func TestBuildMatrix_SingleApp(t *testing.T) {
 
 	m := buildMatrix(cfg)
 
-	if len(m.Include) != 1 {
-		t.Fatalf("expected 1 entry, got %d", len(m.Include))
-	}
+	require.Len(t, m.Include, 1)
 	e := m.Include[0]
-	if e.Name != "myapp" {
-		t.Errorf("name: got %q, want %q", e.Name, "myapp")
-	}
-	if e.Dockerfile != "myapp/Dockerfile" {
-		t.Errorf("dockerfile: got %q, want %q", e.Dockerfile, "myapp/Dockerfile")
-	}
-	if e.Image != "123456789.dkr.ecr.eu-west-1.amazonaws.com/apps/myapp" {
-		t.Errorf("image: got %q, want %q", e.Image, "123456789.dkr.ecr.eu-west-1.amazonaws.com/apps/myapp")
-	}
-	if e.ECRRegion != "eu-west-1" {
-		t.Errorf("ecr_region: got %q, want %q", e.ECRRegion, "eu-west-1")
-	}
-	if e.ECRRoleARN != "arn:aws:iam::123456789:role/gh-ecr" {
-		t.Errorf("ecr_role_arn: got %q, want %q", e.ECRRoleARN, "arn:aws:iam::123456789:role/gh-ecr")
-	}
-	if len(e.Tests) != 1 {
-		t.Fatalf("tests length: got %d, want 1", len(e.Tests))
-	}
-	if e.Tests[0].Name != "go" {
-		t.Errorf("tests[0].name: got %q, want %q", e.Tests[0].Name, "go")
-	}
-	if e.Tests[0].Run != "go test ./..." {
-		t.Errorf("tests[0].run: got %q, want %q", e.Tests[0].Run, "go test ./...")
-	}
+	assert.Equal(t, "myapp", e.Name)
+	assert.Equal(t, "myapp/Dockerfile", e.Dockerfile)
+	assert.Equal(t, "123456789.dkr.ecr.eu-west-1.amazonaws.com/apps/myapp", e.Image)
+	assert.Equal(t, "eu-west-1", e.ECRRegion)
+	assert.Equal(t, "arn:aws:iam::123456789:role/gh-ecr", e.ECRRoleARN)
+	require.Len(t, e.Tests, 1)
+	assert.Equal(t, "go", e.Tests[0].Name)
+	assert.Equal(t, "go test ./...", e.Tests[0].Run)
 }
 
 func TestBuildMatrix_MultipleApps(t *testing.T) {
 	cfg := baseConfig()
-	cfg.Apps = []App{
-		{Name: "alpha", Path: "alpha/", Tests: []Test{{Name: "go", Run: "go test ./alpha/..."}}},
-		{Name: "beta", Path: "services/beta/", Tests: []Test{{Name: "go", Run: "go test ./services/beta/..."}}},
+	cfg.Apps = []config.App{
+		{Name: "alpha", Path: "alpha/", Tests: []config.Test{{Name: "go", Run: "go test ./alpha/..."}}},
+		{Name: "beta", Path: "services/beta/", Tests: []config.Test{{Name: "go", Run: "go test ./services/beta/..."}}},
 	}
 
 	m := buildMatrix(cfg)
 
-	if len(m.Include) != 2 {
-		t.Fatalf("expected 2 entries, got %d", len(m.Include))
-	}
-	if m.Include[0].Dockerfile != "alpha/Dockerfile" {
-		t.Errorf("alpha dockerfile: got %q, want %q", m.Include[0].Dockerfile, "alpha/Dockerfile")
-	}
-	if m.Include[1].Dockerfile != "services/beta/Dockerfile" {
-		t.Errorf("beta dockerfile: got %q, want %q", m.Include[1].Dockerfile, "services/beta/Dockerfile")
-	}
-	if m.Include[1].Image != "123456789.dkr.ecr.eu-west-1.amazonaws.com/apps/beta" {
-		t.Errorf("beta image: got %q, want %q", m.Include[1].Image, "123456789.dkr.ecr.eu-west-1.amazonaws.com/apps/beta")
-	}
+	require.Len(t, m.Include, 2)
+	assert.Equal(t, "alpha/Dockerfile", m.Include[0].Dockerfile)
+	assert.Equal(t, "services/beta/Dockerfile", m.Include[1].Dockerfile)
+	assert.Equal(t, "123456789.dkr.ecr.eu-west-1.amazonaws.com/apps/beta", m.Include[1].Image)
 }
