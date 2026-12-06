@@ -1,7 +1,11 @@
 // Package steps implements the file-changing steps of the release command.
 package steps
 
-import "github.com/fergalhk-lab/apps/util/ci/config"
+import (
+	"fmt"
+
+	"github.com/fergalhk-lab/apps/util/ci/config"
+)
 
 // Step changes files in a checked-out target repository.
 type Step interface {
@@ -26,4 +30,8 @@ type invalidStep struct{ name string }
 func (s invalidStep) Name() string { return s.name }
 func (s invalidStep) Apply(string) (bool, error) {
 	return false, errNoAction(s.name)
+}
+
+func errNoAction(name string) error {
+	return fmt.Errorf("step %q: neither yamlPatch nor syncDirectory is set", name)
 }

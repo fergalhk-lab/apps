@@ -59,14 +59,19 @@ func TestYAMLPatch_MissingKey(t *testing.T) {
 
 func TestYAMLPatch_NonScalar(t *testing.T) {
 	for _, key := range []string{".image", ".other"} {
-		_, _, err := patch(t, nested, key, "x")
+		got, changed, err := patch(t, nested, key, "x")
 		require.Error(t, err, key)
+		assert.False(t, changed)
+		assert.Equal(t, nested, got)
 	}
 }
 
 func TestYAMLPatch_ParentNotMapping(t *testing.T) {
-	_, _, err := patch(t, nested, ".other.x", "x")
+	got, changed, err := patch(t, nested, ".other.x", "x")
 	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not a mapping")
+	assert.False(t, changed)
+	assert.Equal(t, nested, got)
 }
 
 func TestYAMLPatch_SameValueNoWrite(t *testing.T) {
@@ -84,7 +89,7 @@ func TestYAMLPatch_SameValueNoWrite(t *testing.T) {
 }
 
 func TestYAMLPatch_QuotedOldValues(t *testing.T) {
-	for _, in := range []string{`tag: 'o''ld' # c`, `tag: "o\"ld" # c`} {
+	for _, in := range []string{`tag: 'o''ld' # c`, `tag: "o\"ld" # c`, `tag: "a\\" # c`, `tag: 'it''s''' # c`} {
 		got, changed, err := patch(t, in+"\n", ".tag", "abc123")
 		require.NoError(t, err, in)
 		assert.True(t, changed)
@@ -114,4 +119,14 @@ func TestYAMLPatch_NonASCIIBeforeValue(t *testing.T) {
 	got, _, err := patch(t, "é: x\nname: \"é\" # ü\nk: old\n", ".k", "abc")
 	require.NoError(t, err)
 	assert.Equal(t, "é: x\nname: \"é\" # ü\nk: \"abc\"\n", got)
+}
+
+func TestYAMLPatch_EmptyExpandedValue(t *testing.T) {
+	t.Setenv("GITHUB_SHA", "")
+	got, changed, err := patch(t, nested, ".image.tag", "${GITHUB_SHA}")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), ".image.tag")
+	assert.Contains(t, err.Error(), "empty")
+	assert.False(t, changed)
+	assert.Equal(t, nested, got)
 }
