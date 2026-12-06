@@ -4,7 +4,6 @@ package googleauth
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/fergalhk-lab/apps/billsplit/internal/service"
@@ -17,30 +16,26 @@ const (
 )
 
 type verifier struct {
-	primary   *oidc.IDTokenVerifier
-	secondary *oidc.IDTokenVerifier
+	v *oidc.IDTokenVerifier
 }
 
 // NewVerifier returns a verifier for Google ID tokens issued for clientID.
 // It makes no network call until the first token is verified. Google uses
 // both "https://accounts.google.com" and "accounts.google.com" as issuer, so
-// both are accepted.
+// go-oidc's single-issuer check is skipped and the issuer is checked here.
+// Signature, audience and expiry checks stay with go-oidc.
 func NewVerifier(ctx context.Context, clientID string) service.GoogleTokenVerifier {
 	keys := oidc.NewRemoteKeySet(ctx, googleCertsURL)
-	cfg := &oidc.Config{ClientID: clientID}
-	return &verifier{
-		primary:   oidc.NewVerifier(googleIssuer, keys, cfg),
-		secondary: oidc.NewVerifier(googleIssuerNoURL, keys, cfg),
-	}
+	return &verifier{v: oidc.NewVerifier(googleIssuer, keys, &oidc.Config{ClientID: clientID, SkipIssuerCheck: true})}
 }
 
 func (v *verifier) Verify(ctx context.Context, idToken string) (service.GoogleIdentity, error) {
-	tok, err := v.primary.Verify(ctx, idToken)
-	if err != nil && strings.Contains(err.Error(), "issued by a different provider") {
-		tok, err = v.secondary.Verify(ctx, idToken)
-	}
+	tok, err := v.v.Verify(ctx, idToken)
 	if err != nil {
 		return service.GoogleIdentity{}, err
+	}
+	if tok.Issuer != googleIssuer && tok.Issuer != googleIssuerNoURL {
+		return service.GoogleIdentity{}, fmt.Errorf("unexpected token issuer %q", tok.Issuer)
 	}
 	var claims struct {
 		Email         string `json:"email"`
