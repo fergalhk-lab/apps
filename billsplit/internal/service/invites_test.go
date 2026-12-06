@@ -6,13 +6,14 @@ import (
 	"testing"
 
 	"github.com/fergalhk-lab/apps/billsplit/internal/service"
+	"github.com/fergalhk-lab/apps/billsplit/internal/testutil"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap/zaptest"
 )
 
 func TestGenerateInvite(t *testing.T) {
 	st := newTestStore(t)
-	auth := service.NewAuthService(st, "secret", testAuthExpiry, zaptest.NewLogger(t))
+	auth := service.NewAuthService(st, testutil.NewFakeGoogleVerifier(), "secret", testAuthExpiry, zaptest.NewLogger(t))
 	invites := service.NewInviteService(st, zaptest.NewLogger(t))
 	ctx := context.Background()
 

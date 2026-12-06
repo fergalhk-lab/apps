@@ -29,7 +29,7 @@ const testAuthExpiry = 720 * time.Hour
 func newTestRouter(t *testing.T) http.Handler {
 	t.Helper()
 	st := testutil.NewTestStore(t)
-	auth := service.NewAuthService(st, "test-secret", testAuthExpiry, zaptest.NewLogger(t))
+	auth := service.NewAuthService(st, testutil.NewFakeGoogleVerifier(), "test-secret", testAuthExpiry, zaptest.NewLogger(t))
 	invites := service.NewInviteService(st, zaptest.NewLogger(t))
 	code, err := invites.GenerateInvite(context.Background(), false)
 	require.NoError(t, err)

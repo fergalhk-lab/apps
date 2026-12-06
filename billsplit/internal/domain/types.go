@@ -8,6 +8,8 @@ type User struct {
 	PasswordHash string   `json:"passwordHash"`
 	GroupIDs     []string `json:"groupIds"`
 	IsAdmin      bool     `json:"isAdmin"`
+	GoogleSub    string   `json:"googleSub,omitempty"`
+	GoogleEmail  string   `json:"googleEmail,omitempty"`
 }
 
 type Invite struct {
