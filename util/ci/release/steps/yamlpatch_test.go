@@ -130,3 +130,18 @@ func TestYAMLPatch_EmptyExpandedValue(t *testing.T) {
 	assert.False(t, changed)
 	assert.Equal(t, nested, got)
 }
+
+func TestYAMLPatch_NonLocalPathRejected(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "root")
+	require.NoError(t, os.Mkdir(root, 0o755))
+	outside := filepath.Join(filepath.Dir(root), "x")
+	require.NoError(t, os.WriteFile(outside, []byte("tag: old\n"), 0o644))
+
+	changed, err := NewYAMLPatch("t", config.YAMLPatch{Path: "../x", Key: ".tag", Value: "new"}).Apply(root)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "../x")
+	assert.False(t, changed)
+	got, err := os.ReadFile(outside)
+	require.NoError(t, err)
+	assert.Equal(t, "tag: old\n", string(got))
+}

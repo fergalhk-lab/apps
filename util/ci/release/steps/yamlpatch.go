@@ -26,6 +26,9 @@ func NewYAMLPatch(name string, p config.YAMLPatch) Step { return yamlPatch{name:
 func (y yamlPatch) Name() string { return y.name }
 
 func (y yamlPatch) Apply(targetRoot string) (bool, error) {
+	if c := filepath.Clean(y.p.Path); c == "." || !filepath.IsLocal(c) {
+		return false, fmt.Errorf("step %q: path %q must be a local path below the repository root", y.name, y.p.Path)
+	}
 	file := filepath.Join(targetRoot, y.p.Path)
 	value := os.ExpandEnv(y.p.Value)
 	if value == "" {
