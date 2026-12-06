@@ -3,6 +3,7 @@ package steps
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -69,7 +70,7 @@ func TestYAMLPatch_NonScalar(t *testing.T) {
 func TestYAMLPatch_ParentNotMapping(t *testing.T) {
 	got, changed, err := patch(t, nested, ".other.x", "x")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "not a mapping")
+	assert.Contains(t, err.Error(), ".other.x")
 	assert.False(t, changed)
 	assert.Equal(t, nested, got)
 }
@@ -144,4 +145,73 @@ func TestYAMLPatch_NonLocalPathRejected(t *testing.T) {
 	got, err := os.ReadFile(outside)
 	require.NoError(t, err)
 	assert.Equal(t, "tag: old\n", string(got))
+}
+
+const services = `services:
+  - name: a
+    image:
+      tag: old-a   # a
+  - name: b
+    image:
+      tag: old-b   # b
+`
+
+func TestYAMLPatch_SelectInList(t *testing.T) {
+	got, changed, err := patch(t, services, `.services[] | select(.name == "b") | .image.tag`, "abc123")
+	require.NoError(t, err)
+	assert.True(t, changed)
+	assert.Equal(t, `services:
+  - name: a
+    image:
+      tag: old-a   # a
+  - name: b
+    image:
+      tag: "abc123"   # b
+`, got)
+}
+
+func TestYAMLPatch_ListIndex(t *testing.T) {
+	got, changed, err := patch(t, services, ".services[1].image.tag", "abc123")
+	require.NoError(t, err)
+	assert.True(t, changed)
+	assert.Contains(t, got, "tag: old-a   # a")
+	assert.Contains(t, got, `tag: "abc123"   # b`)
+}
+
+func TestYAMLPatch_MultipleMatches(t *testing.T) {
+	got, changed, err := patch(t, services, ".services[].image.tag", "abc123")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "matched 2")
+	assert.False(t, changed)
+	assert.Equal(t, services, got)
+}
+
+func TestYAMLPatch_NoMatch(t *testing.T) {
+	got, changed, err := patch(t, services, `.services[] | select(.name == "c") | .image.tag`, "abc123")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no match")
+	assert.False(t, changed)
+	assert.Equal(t, services, got)
+}
+
+func TestYAMLPatch_FollowsAlias(t *testing.T) {
+	in := `jobs:
+  - name: a
+    image: &image
+      tag: "old"   # c
+  - name: b
+    image: *image
+`
+	got, changed, err := patch(t, in, `.jobs[] | select(.name == "b") | .image.tag`, "abc123")
+	require.NoError(t, err)
+	assert.True(t, changed)
+	assert.Equal(t, strings.Replace(in, `"old"`, `"abc123"`, 1), got)
+	assert.Contains(t, got, "*image")
+}
+
+func TestYAMLPatch_InvalidJQ(t *testing.T) {
+	got, changed, err := patch(t, nested, ".image[", "abc123")
+	require.Error(t, err)
+	assert.False(t, changed)
+	assert.Equal(t, nested, got)
 }
