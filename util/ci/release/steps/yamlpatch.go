@@ -1,0 +1,158 @@
+package steps
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/fergalhk-lab/apps/util/ci/config"
+)
+
+func errNoAction(name string) error {
+	return fmt.Errorf("step %q: neither yamlPatch nor syncDirectory is set", name)
+}
+
+type yamlPatch struct {
+	name string
+	p    config.YAMLPatch
+}
+
+// NewYAMLPatch returns a step that sets one scalar in a YAML file, leaving every other byte intact.
+func NewYAMLPatch(name string, p config.YAMLPatch) Step { return yamlPatch{name: name, p: p} }
+
+func (y yamlPatch) Name() string { return y.name }
+
+func (y yamlPatch) Apply(targetRoot string) (bool, error) {
+	file := filepath.Join(targetRoot, y.p.Path)
+	value := os.ExpandEnv(y.p.Value)
+
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return false, err
+	}
+	info, err := os.Stat(file)
+	if err != nil {
+		return false, err
+	}
+
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return false, fmt.Errorf("%s: parse: %w", file, err)
+	}
+	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 {
+		return false, fmt.Errorf("%s: no YAML document (key %s)", file, y.p.Key)
+	}
+
+	node := doc.Content[0]
+	for _, part := range strings.Split(strings.TrimPrefix(y.p.Key, "."), ".") {
+		if node.Kind != yaml.MappingNode {
+			return false, fmt.Errorf("%s: key %s: parent of %q is not a mapping", file, y.p.Key, part)
+		}
+		var next *yaml.Node
+		for i := 0; i+1 < len(node.Content); i += 2 {
+			if node.Content[i].Value == part {
+				next = node.Content[i+1]
+				break
+			}
+		}
+		if next == nil {
+			return false, fmt.Errorf("%s: key %s not found", file, y.p.Key)
+		}
+		node = next
+	}
+	if node.Kind != yaml.ScalarNode {
+		return false, fmt.Errorf("%s: key %s is not a scalar", file, y.p.Key)
+	}
+	if node.Value == value {
+		return false, nil
+	}
+
+	start, end, err := tokenRange(data, node)
+	if err != nil {
+		return false, fmt.Errorf("%s: key %s: %w", file, y.p.Key, err)
+	}
+	out := make([]byte, 0, len(data)+len(value))
+	out = append(out, data[:start]...)
+	out = append(out, strconv.Quote(value)...)
+	out = append(out, data[end:]...)
+
+	if err := os.WriteFile(file, out, info.Mode().Perm()); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// tokenRange returns the byte range of the raw scalar token for node within data.
+func tokenRange(data []byte, node *yaml.Node) (int, int, error) {
+	if node.Style&^(yaml.SingleQuotedStyle|yaml.DoubleQuotedStyle) != 0 {
+		return 0, 0, errors.New("unsupported scalar style")
+	}
+
+	// Find the byte offset of the start of line node.Line (1-based).
+	lineStart := 0
+	for i := 1; i < node.Line; i++ {
+		n := bytes.IndexByte(data[lineStart:], '\n')
+		if n < 0 {
+			return 0, 0, errors.New("unsupported scalar: position outside file")
+		}
+		lineStart += n + 1
+	}
+	lineEnd := len(data)
+	if n := bytes.IndexByte(data[lineStart:], '\n'); n >= 0 {
+		lineEnd = lineStart + n
+	}
+	line := data[lineStart:lineEnd]
+
+	// yaml.v3 columns count characters (runes), not bytes: walk node.Column-1 runes.
+	off := 0
+	for i := 1; i < node.Column; i++ {
+		if off >= len(line) {
+			return 0, 0, errors.New("unsupported scalar: position outside line")
+		}
+		_, size := utf8.DecodeRune(line[off:])
+		off += size
+	}
+	rest := line[off:]
+
+	switch {
+	case node.Style&yaml.SingleQuotedStyle != 0:
+		if len(rest) == 0 || rest[0] != '\'' {
+			return 0, 0, errors.New("unsupported scalar")
+		}
+		for i := 1; i < len(rest); i++ {
+			if rest[i] == '\'' {
+				if i+1 < len(rest) && rest[i+1] == '\'' {
+					i++
+					continue
+				}
+				return lineStart + off, lineStart + off + i + 1, nil
+			}
+		}
+	case node.Style&yaml.DoubleQuotedStyle != 0:
+		if len(rest) == 0 || rest[0] != '"' {
+			return 0, 0, errors.New("unsupported scalar")
+		}
+		for i := 1; i < len(rest); i++ {
+			if rest[i] == '\\' {
+				i++
+				continue
+			}
+			if rest[i] == '"' {
+				return lineStart + off, lineStart + off + i + 1, nil
+			}
+		}
+	default:
+		if node.Value == "" || !bytes.HasPrefix(rest, []byte(node.Value)) {
+			return 0, 0, errors.New("unsupported scalar")
+		}
+		return lineStart + off, lineStart + off + len(node.Value), nil
+	}
+	return 0, 0, errors.New("unsupported scalar")
+}
