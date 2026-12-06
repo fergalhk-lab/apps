@@ -15,10 +15,6 @@ import (
 	"github.com/fergalhk-lab/apps/util/ci/config"
 )
 
-func errNoAction(name string) error {
-	return fmt.Errorf("step %q: neither yamlPatch nor syncDirectory is set", name)
-}
-
 type yamlPatch struct {
 	name string
 	p    config.YAMLPatch
@@ -32,6 +28,9 @@ func (y yamlPatch) Name() string { return y.name }
 func (y yamlPatch) Apply(targetRoot string) (bool, error) {
 	file := filepath.Join(targetRoot, y.p.Path)
 	value := os.ExpandEnv(y.p.Value)
+	if value == "" {
+		return false, fmt.Errorf("%s: key %s: value is empty after expanding %q", file, y.p.Key, y.p.Value)
+	}
 
 	data, err := os.ReadFile(file)
 	if err != nil {
