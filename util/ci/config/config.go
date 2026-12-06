@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/itchyny/gojq"
 	"gopkg.in/yaml.v3"
 )
 
@@ -163,8 +164,8 @@ func (a App) validate() []error {
 				if !localPath(p.Path) {
 					errs = append(errs, fmt.Errorf("%s: yamlPatch path %q must be a local path below the repository root", stepWhere, p.Path))
 				}
-				if !validKey(p.Key) {
-					errs = append(errs, fmt.Errorf("%s: yamlPatch key %q must be a dotted path starting with \".\", such as .image.tag", stepWhere, p.Key))
+				if _, err := gojq.Parse(p.Key); err != nil {
+					errs = append(errs, fmt.Errorf("%s: yamlPatch key %q is not a valid jq expression: %w", stepWhere, p.Key, err))
 				}
 				if p.Value == "" {
 					errs = append(errs, fmt.Errorf("%s: yamlPatch value is required", stepWhere))
@@ -183,19 +184,6 @@ func localPath(p string) bool {
 	}
 	for _, el := range strings.Split(filepath.ToSlash(p), "/") {
 		if el == ".." {
-			return false
-		}
-	}
-	return true
-}
-
-// validKey reports whether key is a dotted path of map keys that starts with ".".
-func validKey(key string) bool {
-	if !strings.HasPrefix(key, ".") {
-		return false
-	}
-	for _, part := range strings.Split(key[1:], ".") {
-		if part == "" {
 			return false
 		}
 	}

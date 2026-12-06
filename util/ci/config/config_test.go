@@ -136,9 +136,8 @@ func TestValidate_InvalidStepFields(t *testing.T) {
 		"parent patch path":    {patch("../x", ".a", "v"), "path"},
 		"absolute patch path":  {patch("/x", ".a", "v"), "path"},
 		"empty patch path":     {patch("", ".a", "v"), "path"},
-		"key without dot":      {patch("a.yaml", "image.tag", "v"), "key"},
-		"key empty segment":    {patch("a.yaml", ".image..tag", "v"), "key"},
-		"key only dot":         {patch("a.yaml", ".", "v"), "key"},
+		"key unclosed bracket": {patch("a.yaml", ".image[", "v"), "not a valid jq expression"},
+		"key empty segment":    {patch("a.yaml", ".image..tag", "v"), "not a valid jq expression"},
 		"empty value":          {patch("a.yaml", ".a", ""), "value"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -159,4 +158,10 @@ func TestLoad_UnknownKeyFails(t *testing.T) {
 	require.NoError(t, os.WriteFile(p, []byte("apps:\n  - name: a\n    path: a/\n    watchPath: [x/]\n"), 0o644))
 	_, err := Load(p)
 	require.ErrorContains(t, err, "watchPath")
+}
+
+func TestValidate_JQKey(t *testing.T) {
+	app := validApp()
+	app.ReleaseSteps[0].Steps[0].YAMLPatch.Key = `.services[] | select(.name == "x") | .image.tag`
+	require.NoError(t, cfgWith(app).Validate())
 }

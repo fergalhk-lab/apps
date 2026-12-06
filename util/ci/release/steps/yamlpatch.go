@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math/big"
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
+	"time"
 	"unicode/utf8"
 
+	"github.com/itchyny/gojq"
 	"gopkg.in/yaml.v3"
 
 	"github.com/fergalhk-lab/apps/util/ci/config"
@@ -52,22 +54,13 @@ func (y yamlPatch) Apply(targetRoot string) (bool, error) {
 		return false, fmt.Errorf("%s: no YAML document (key %s)", file, y.p.Key)
 	}
 
-	node := doc.Content[0]
-	for _, part := range strings.Split(strings.TrimPrefix(y.p.Key, "."), ".") {
-		if node.Kind != yaml.MappingNode {
-			return false, fmt.Errorf("%s: key %s: parent of %q is not a mapping", file, y.p.Key, part)
-		}
-		var next *yaml.Node
-		for i := 0; i+1 < len(node.Content); i += 2 {
-			if node.Content[i].Value == part {
-				next = node.Content[i+1]
-				break
-			}
-		}
-		if next == nil {
-			return false, fmt.Errorf("%s: key %s not found", file, y.p.Key)
-		}
-		node = next
+	path, err := findPath(data, y.p.Key)
+	if err != nil {
+		return false, fmt.Errorf("%s: key %s: %w", file, y.p.Key, err)
+	}
+	node, err := walk(&doc, path)
+	if err != nil {
+		return false, fmt.Errorf("%s: key %s: %w", file, y.p.Key, err)
 	}
 	if node.Kind != yaml.ScalarNode {
 		return false, fmt.Errorf("%s: key %s is not a scalar", file, y.p.Key)
@@ -89,6 +82,146 @@ func (y yamlPatch) Apply(targetRoot string) (bool, error) {
 		return false, err
 	}
 	return true, nil
+}
+
+// findPath runs path(key) on the YAML document in data and returns the single path it yields.
+func findPath(data []byte, key string) ([]any, error) {
+	// Parse key on its own first so a key such as ".a) | (.b" cannot escape the path() wrapper.
+	q, err := gojq.Parse(key)
+	if err != nil {
+		return nil, fmt.Errorf("invalid jq expression: %w", err)
+	}
+	q, err = gojq.Parse("path(" + q.String() + ")")
+	if err != nil {
+		return nil, fmt.Errorf("invalid jq expression: %w", err)
+	}
+	code, err := gojq.Compile(q)
+	if err != nil {
+		return nil, fmt.Errorf("invalid jq expression: %w", err)
+	}
+	var raw any
+	if err := yaml.Unmarshal(data, &raw); err != nil {
+		return nil, err
+	}
+	input, err := jqValue(raw)
+	if err != nil {
+		return nil, err
+	}
+
+	var paths [][]any
+	iter := code.Run(input)
+	for {
+		v, ok := iter.Next()
+		if !ok {
+			break
+		}
+		if err, ok := v.(error); ok {
+			return nil, err
+		}
+		p, ok := v.([]any)
+		if !ok {
+			return nil, fmt.Errorf("path is %T, not a list", v)
+		}
+		paths = append(paths, p)
+	}
+	switch len(paths) {
+	case 0:
+		return nil, errors.New("no match")
+	case 1:
+		return paths[0], nil
+	default:
+		return nil, fmt.Errorf("matched %d nodes, want exactly 1", len(paths))
+	}
+}
+
+// jqValue converts a value decoded by yaml.v3 into one gojq accepts.
+func jqValue(v any) (any, error) {
+	switch v := v.(type) {
+	case nil, bool, int, float64, string, *big.Int:
+		return v, nil
+	case int64:
+		return int(v), nil
+	case uint64:
+		return new(big.Int).SetUint64(v), nil
+	case time.Time:
+		return v.Format(time.RFC3339Nano), nil
+	case []any:
+		out := make([]any, len(v))
+		for i, e := range v {
+			c, err := jqValue(e)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = c
+		}
+		return out, nil
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, e := range v {
+			c, err := jqValue(e)
+			if err != nil {
+				return nil, err
+			}
+			out[k] = c
+		}
+		return out, nil
+	case map[any]any:
+		out := make(map[string]any, len(v))
+		for k, e := range v {
+			c, err := jqValue(e)
+			if err != nil {
+				return nil, err
+			}
+			out[fmt.Sprint(k)] = c
+		}
+		return out, nil
+	default:
+		return nil, fmt.Errorf("unsupported YAML value of type %T", v)
+	}
+}
+
+// walk follows path (map keys and list indexes) from doc and returns the node it names,
+// resolving aliases to their anchors.
+func walk(doc *yaml.Node, path []any) (*yaml.Node, error) {
+	node := deref(doc.Content[0])
+	for _, seg := range path {
+		switch seg := seg.(type) {
+		case string:
+			if node.Kind != yaml.MappingNode {
+				return nil, fmt.Errorf("parent of %q is not a mapping", seg)
+			}
+			var next *yaml.Node
+			for i := 0; i+1 < len(node.Content); i += 2 {
+				if node.Content[i].Value == seg {
+					next = node.Content[i+1]
+					break
+				}
+			}
+			if next == nil {
+				return nil, fmt.Errorf("%q not found", seg)
+			}
+			node = deref(next)
+		case int:
+			if node.Kind != yaml.SequenceNode {
+				return nil, fmt.Errorf("parent of [%d] is not a list", seg)
+			}
+			if seg < 0 || seg >= len(node.Content) {
+				return nil, fmt.Errorf("index [%d] not found", seg)
+			}
+			node = deref(node.Content[seg])
+		default:
+			return nil, fmt.Errorf("unsupported path segment %v", seg)
+		}
+	}
+	return node, nil
+}
+
+// deref follows aliases to their anchored node.
+func deref(n *yaml.Node) *yaml.Node {
+	for n.Kind == yaml.AliasNode && n.Alias != nil {
+		n = n.Alias
+	}
+	return n
 }
 
 // tokenRange returns the byte range of the raw scalar token for node within data.
