@@ -7,19 +7,31 @@ rules:
 - apiGroups:
   - cluster-api.fergal.website
   resources:
+  - clusters/status
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - cluster-api.fergal.website
+  - cluster.x-k8s.io
+  resources:
   - clusters
   verbs:
   - get
   - list
   - watch
 - apiGroups:
-  - cluster-api.fergal.website
+  - externaldns.k8s.io
   resources:
-  - clusters/status
+  - dnsendpoints
   verbs:
+  - create
   - get
+  - list
   - patch
   - update
+  - watch
 - apiGroups:
   - iam.services.k8s.aws
   resources:
