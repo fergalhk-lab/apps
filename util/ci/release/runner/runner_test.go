@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/fergalhk-lab/apps/util/ci/config"
+	"github.com/fergalhk-lab/apps/util/ci/release/gitcli"
 	"github.com/fergalhk-lab/apps/util/ci/release/github"
 	"github.com/fergalhk-lab/apps/util/ci/release/internal/gittest"
 	"github.com/fergalhk-lab/apps/util/ci/release/steps"
@@ -45,6 +46,15 @@ type failStep struct{}
 
 func (failStep) Name() string               { return "fail" }
 func (failStep) Apply(string) (bool, error) { return false, errors.New("step failed") }
+
+// countingFailStep fails on every Apply and counts the calls.
+type countingFailStep struct{ calls int }
+
+func (s *countingFailStep) Name() string { return "counting-fail" }
+func (s *countingFailStep) Apply(string) (bool, error) {
+	s.calls++
+	return false, errors.New("step failed")
+}
 
 // raceStep pushes a competing commit to remote before writing its own file,
 // on the first `races` calls to Apply.
@@ -172,7 +182,8 @@ func TestRunGroup_DirectPush_OneCommitForTwoSteps(t *testing.T) {
 	assert.Contains(t, msg, "release(app): "+testSHA[:12])
 	assert.Contains(t, msg, "- first")
 	assert.Contains(t, msg, "- second")
-	assert.Contains(t, msg, testURL)
+	assert.Contains(t, msg, "\n\nSource: "+testURL+"\n")
+	assert.Contains(t, msg, "\n\nSteps:\n- first\n- second")
 }
 
 func TestRunGroup_CommitListsOnlyChangedSteps(t *testing.T) {
@@ -213,6 +224,16 @@ func TestRunGroup_StepFails(t *testing.T) {
 	}})
 	require.ErrorContains(t, err, "step failed")
 	assert.Equal(t, before, revParse(t, remote, "main"))
+}
+
+func TestRunGroup_StepErrorNotRetried(t *testing.T) {
+	remote := gittest.BareRemote(t)
+	r := newRunner(t, map[config.Repository]string{repoA: remote}, &fakePRs{})
+	step := &countingFailStep{}
+
+	err := r.RunGroup(context.Background(), Group{Repo: repoA, Strategy: config.DirectPush, Steps: []steps.Step{step}})
+	require.ErrorContains(t, err, "step failed")
+	assert.Equal(t, 1, step.calls)
 }
 
 func TestRunGroup_UnknownStrategy(t *testing.T) {
@@ -262,8 +283,8 @@ func TestRunGroup_DirectPush_FailsAfterMaxAttempts(t *testing.T) {
 	step := &raceStep{t: t, remote: remote, races: 100, inner: writeStep{"mine", "mine.txt", "m"}}
 
 	err := r.RunGroup(context.Background(), Group{Repo: repoA, Strategy: config.DirectPush, Steps: []steps.Step{step}})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "3")
+	require.ErrorIs(t, err, gitcli.ErrRejected)
+	assert.Contains(t, err.Error(), "push rejected after 3 attempts")
 	assert.Contains(t, err.Error(), "fergalhk-lab/a")
 	assert.Equal(t, 3, step.calls)
 }
