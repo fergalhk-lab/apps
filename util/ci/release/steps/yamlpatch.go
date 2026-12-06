@@ -182,6 +182,10 @@ func jqValue(v any) (any, error) {
 
 // walk follows path (map keys and list indexes) from doc and returns the node it names,
 // resolving aliases to their anchors.
+//
+// The path comes from a separate yaml.v3 decode of the file (see findPath), which expands
+// merge keys (<<:). The node tree does not, so a path through a merged key is "not found":
+// merge keys are not supported.
 func walk(doc *yaml.Node, path []any) (*yaml.Node, error) {
 	node := deref(doc.Content[0])
 	for _, seg := range path {
@@ -205,10 +209,14 @@ func walk(doc *yaml.Node, path []any) (*yaml.Node, error) {
 			if node.Kind != yaml.SequenceNode {
 				return nil, fmt.Errorf("parent of [%d] is not a list", seg)
 			}
-			if seg < 0 || seg >= len(node.Content) {
+			i := seg
+			if i < 0 { // jq counts negative indexes from the end
+				i += len(node.Content)
+			}
+			if i < 0 || i >= len(node.Content) {
 				return nil, fmt.Errorf("index [%d] not found", seg)
 			}
-			node = deref(node.Content[seg])
+			node = deref(node.Content[i])
 		default:
 			return nil, fmt.Errorf("unsupported path segment %v", seg)
 		}
@@ -226,7 +234,7 @@ func deref(n *yaml.Node) *yaml.Node {
 
 // tokenRange returns the byte range of the raw scalar token for node within data.
 func tokenRange(data []byte, node *yaml.Node) (int, int, error) {
-	if node.Style&^(yaml.SingleQuotedStyle|yaml.DoubleQuotedStyle) != 0 {
+	if node.Style&^(yaml.SingleQuotedStyle|yaml.DoubleQuotedStyle|yaml.TaggedStyle) != 0 {
 		return 0, 0, errors.New("unsupported scalar style")
 	}
 
@@ -255,6 +263,26 @@ func tokenRange(data []byte, node *yaml.Node) (int, int, error) {
 		off += size
 	}
 	rest := line[off:]
+
+	// The node's column points at its properties (anchor "&x", explicit tag "!foo"), in either
+	// order, when it has them: skip each one and the whitespace after it.
+	for anchor, tag := node.Anchor != "", node.Style&yaml.TaggedStyle != 0; anchor || tag; {
+		switch {
+		case anchor && len(rest) > 0 && rest[0] == '&':
+			anchor = false
+		case tag && len(rest) > 0 && rest[0] == '!':
+			tag = false
+		default:
+			return 0, 0, errors.New("unsupported scalar: unexpected node properties")
+		}
+		n := bytes.IndexAny(rest, " \t")
+		if n < 0 {
+			return 0, 0, errors.New("unsupported scalar: unexpected node properties")
+		}
+		ws := len(rest[n:]) - len(bytes.TrimLeft(rest[n:], " \t"))
+		off += n + ws
+		rest = line[off:]
+	}
 
 	switch {
 	case node.Style&yaml.SingleQuotedStyle != 0:
