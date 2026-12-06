@@ -1,6 +1,8 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -120,4 +122,11 @@ func TestValidate_BadDestination(t *testing.T) {
 func TestAllWatchPaths(t *testing.T) {
 	app := App{Path: "x/", WatchPaths: []string{"util/"}}
 	assert.Equal(t, []string{"x/", "go.mod", "go.sum", "util/"}, app.AllWatchPaths())
+}
+
+func TestLoad_UnknownKeyFails(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, os.WriteFile(p, []byte("apps:\n  - name: a\n    path: a/\n    watchPath: [x/]\n"), 0o644))
+	_, err := Load(p)
+	require.ErrorContains(t, err, "watchPath")
 }
