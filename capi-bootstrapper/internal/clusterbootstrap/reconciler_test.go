@@ -478,3 +478,74 @@ func TestDNSEndpointCreatedWhenProviderNotOwned(t *testing.T) {
 	waitForCondition(t, c, v1alpha1.ConditionIAMOIDCProviderReady, metav1.ConditionFalse, v1alpha1.ReasonProviderNotOwned, "")
 	waitForCondition(t, c, v1alpha1.ConditionDNSEndpointReady, metav1.ConditionTrue, v1alpha1.ReasonCreated, "")
 }
+
+// setCAPIHost sets spec.controlPlaneEndpoint.host on the CAPI Cluster prod-1.
+func setCAPIHost(t *testing.T, ns, host string) {
+	t.Helper()
+	require.EventuallyWithT(t, func(ct *assert.CollectT) {
+		u := &unstructured.Unstructured{}
+		u.SetAPIVersion("cluster.x-k8s.io/v1beta1")
+		u.SetKind("Cluster")
+		require.NoError(ct, k8sClient.Get(context.Background(), client.ObjectKey{Namespace: ns, Name: "prod-1"}, u))
+		require.NoError(ct, unstructured.SetNestedMap(u.Object, map[string]any{"host": host, "port": int64(6443)}, "spec", "controlPlaneEndpoint"))
+		require.NoError(ct, k8sClient.Update(context.Background(), u))
+	}, timeout, tick)
+}
+
+func dnsEndpointFirstEndpoint(ct require.TestingT, c *v1alpha1.Cluster) map[string]any {
+	e := newDNSEndpoint()
+	require.NoError(ct, k8sClient.Get(context.Background(), client.ObjectKeyFromObject(c), e))
+	endpoints, found, err := unstructured.NestedSlice(e.Object, "spec", "endpoints")
+	require.NoError(ct, err)
+	require.True(ct, found)
+	require.Len(ct, endpoints, 1)
+	return endpoints[0].(map[string]any)
+}
+
+func TestDNSEndpointWaitsForControlPlaneHost(t *testing.T) {
+	ns := newNamespace(t)
+	newCAPICluster(t, ns, "")
+	c := newCluster(t, ns, issuerHostname(ns))
+	waitForCondition(t, c, v1alpha1.ConditionDNSEndpointReady, metav1.ConditionFalse, v1alpha1.ReasonControlPlaneEndpointNotSet, "")
+
+	setCAPIHost(t, ns, "192.0.2.10")
+
+	waitForCondition(t, c, v1alpha1.ConditionDNSEndpointReady, metav1.ConditionTrue, v1alpha1.ReasonCreated, "")
+	ep := dnsEndpointFirstEndpoint(t, c)
+	assert.Equal(t, []any{"192.0.2.10"}, ep["targets"])
+	assert.Equal(t, "A", ep["recordType"])
+}
+
+func TestDNSEndpointFollowsHostChange(t *testing.T) {
+	ns := newNamespace(t)
+	newCAPICluster(t, ns, "192.0.2.10")
+	c := newCluster(t, ns, issuerHostname(ns))
+	waitForCondition(t, c, v1alpha1.ConditionDNSEndpointReady, metav1.ConditionTrue, v1alpha1.ReasonCreated, "")
+
+	setCAPIHost(t, ns, "lb.example.net")
+
+	require.EventuallyWithT(t, func(ct *assert.CollectT) {
+		ep := dnsEndpointFirstEndpoint(ct, c)
+		assert.Equal(ct, []any{"lb.example.net"}, ep["targets"])
+		assert.Equal(ct, "CNAME", ep["recordType"])
+	}, timeout, tick)
+}
+
+func TestDNSEndpointRestoresDrift(t *testing.T) {
+	ns := newNamespace(t)
+	newCAPICluster(t, ns, "192.0.2.10")
+	c := newCluster(t, ns, issuerHostname(ns))
+	e := getDNSEndpoint(t, c)
+
+	endpoints, _, err := unstructured.NestedSlice(e.Object, "spec", "endpoints")
+	require.NoError(t, err)
+	ps := endpoints[0].(map[string]any)["providerSpecific"].([]any)
+	ps[0].(map[string]any)["value"] = "false"
+	require.NoError(t, unstructured.SetNestedSlice(e.Object, endpoints, "spec", "endpoints"))
+	require.NoError(t, k8sClient.Update(context.Background(), e))
+
+	require.EventuallyWithT(t, func(ct *assert.CollectT) {
+		ep := dnsEndpointFirstEndpoint(ct, c)
+		assert.Equal(ct, []any{map[string]any{"name": clusterbootstrap.ProviderSpecificCloudflareProxied, "value": "true"}}, ep["providerSpecific"])
+	}, timeout, tick)
+}

@@ -13,7 +13,9 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -183,16 +185,42 @@ func (r *ClusterReconciler) writeStatus(ctx context.Context, c *v1alpha1.Cluster
 }
 
 // SetupWithManager registers the controller with the manager. A change to an
-// ACK object starts a reconcile of the Cluster with the same namespace and
-// name. The watch does not use the owner reference, so that the deletion of
-// an object that the Cluster does not own also starts a reconcile.
+// ACK object or a DNSEndpoint starts a reconcile of the Cluster with the same
+// namespace and name. A change to a CAPI Cluster starts a reconcile of each
+// Cluster that refers to it. The watches do not use the owner reference, so
+// that the deletion of an object that the Cluster does not own also starts a
+// reconcile.
 func (r *ClusterReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	sameName := handler.EnqueueRequestsFromMapFunc(
+		func(_ context.Context, o client.Object) []reconcile.Request {
+			return []reconcile.Request{{NamespacedName: client.ObjectKeyFromObject(o)}}
+		})
+	dnsEndpoint := &unstructured.Unstructured{}
+	dnsEndpoint.SetGroupVersionKind(DNSEndpointGVK)
+	capiCluster := &unstructured.Unstructured{}
+	capiCluster.SetGroupVersionKind(schema.GroupVersionKind{Group: "cluster.x-k8s.io", Version: "v1beta1", Kind: "Cluster"})
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&v1alpha1.Cluster{}).
-		Watches(&ackiam.OpenIDConnectProvider{}, handler.EnqueueRequestsFromMapFunc(
-			func(_ context.Context, o client.Object) []reconcile.Request {
-				return []reconcile.Request{{NamespacedName: client.ObjectKeyFromObject(o)}}
-			})).
+		Watches(&ackiam.OpenIDConnectProvider{}, sameName).
+		Watches(dnsEndpoint, sameName).
+		Watches(capiCluster, handler.EnqueueRequestsFromMapFunc(r.clustersReferring)).
 		Named("bootstrap-cluster").
 		Complete(r)
+}
+
+// clustersReferring returns a request for each Cluster that refers to the
+// CAPI Cluster o by name.
+func (r *ClusterReconciler) clustersReferring(ctx context.Context, o client.Object) []reconcile.Request {
+	list := &v1alpha1.ClusterList{}
+	if err := r.List(ctx, list, client.InNamespace(o.GetNamespace())); err != nil {
+		log.FromContext(ctx).Error(err, "list Clusters for CAPI Cluster", "capiCluster", client.ObjectKeyFromObject(o))
+		return nil
+	}
+	var reqs []reconcile.Request
+	for i := range list.Items {
+		if list.Items[i].Spec.ClusterRef.Name == o.GetName() {
+			reqs = append(reqs, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&list.Items[i])})
+		}
+	}
+	return reqs
 }
