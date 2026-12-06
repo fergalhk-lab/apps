@@ -1,87 +1,63 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
+	"sort"
+	"strings"
 
-	"gopkg.in/yaml.v3"
+	"github.com/fergalhk-lab/apps/util/ci/config"
 )
 
-type Config struct {
-	Common struct {
-		ECR struct {
-			PushIAMRoleARN string `yaml:"pushIAMRoleARN"`
-			Region         string `yaml:"region"`
-			ImagePrefix    string `yaml:"imagePrefix"`
-		} `yaml:"ecr"`
-	} `yaml:"common"`
-	Apps []App `yaml:"apps"`
-}
-
-type App struct {
-	Name          string   `yaml:"name"`
-	Path          string   `yaml:"path"`
-	Image         string   `yaml:"image"`
-	SetupCommands []string `yaml:"setupCommands"`
-	Tests         []Test   `yaml:"tests"`
-}
-
-type Test struct {
-	Name string `yaml:"name" json:"name"`
-	Run  string `yaml:"run"  json:"run"`
-}
-
-type MatrixEntry struct {
-	Name          string   `json:"name"`
-	Path          string   `json:"path"`
-	Dockerfile    string   `json:"dockerfile"`
-	Image         string   `json:"image"`
-	SetupCommands []string `json:"setup_commands"`
-	Tests         []Test   `json:"tests"`
-	ECRRegion     string   `json:"ecr_region"`
-	ECRRoleARN    string   `json:"ecr_role_arn"`
-}
-
-type Matrix struct {
-	Include []MatrixEntry `json:"include"`
-}
-
-func buildMatrix(cfg Config) Matrix {
-	entries := make([]MatrixEntry, 0, len(cfg.Apps))
-	for _, app := range cfg.Apps {
-		image := cfg.Common.ECR.ImagePrefix + "/" + app.Name
-		if app.Image != "" {
-			image = app.Image
-		}
-		entries = append(entries, MatrixEntry{
-			Name:          app.Name,
-			Path:          app.Path,
-			Dockerfile:    app.Path + "Dockerfile",
-			Image:         image,
-			SetupCommands: app.SetupCommands,
-			Tests:         app.Tests,
-			ECRRegion:     cfg.Common.ECR.Region,
-			ECRRoleARN:    cfg.Common.ECR.PushIAMRoleARN,
-		})
-	}
-	return Matrix{Include: entries}
-}
-
 func main() {
-	data, err := os.ReadFile("config.yaml")
+	cfg, err := config.Load("config.yaml")
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "error reading config.yaml: %v\n", err)
+		fmt.Fprintf(os.Stderr, "error loading config: %v\n", err)
 		os.Exit(1)
 	}
 
-	var cfg Config
-	if err := yaml.Unmarshal(data, &cfg); err != nil {
-		fmt.Fprintf(os.Stderr, "error parsing config.yaml: %v\n", err)
+	ev := event{
+		Name:   os.Getenv("GITHUB_EVENT_NAME"),
+		SHA:    os.Getenv("GITHUB_SHA"),
+		PRBase: os.Getenv("PR_BASE_SHA"),
+		PRHead: os.Getenv("PR_HEAD_SHA"),
+	}
+	repo := os.Getenv("GITHUB_REPOSITORY")
+	apiURL := os.Getenv("GITHUB_API_URL")
+	token := os.Getenv("GITHUB_TOKEN")
+	if ev.Name == "push" && token == "" {
+		fmt.Fprintln(os.Stderr, "error: GITHUB_TOKEN is required on push events to find the last successful run")
 		os.Exit(1)
 	}
 
-	matrix := buildMatrix(cfg)
+	lastGood := func(ctx context.Context) (string, error) {
+		return lastGoodSHA(ctx, http.DefaultClient, apiURL, repo, "ci.yml", "main", token)
+	}
+	files, all, err := changedFiles(context.Background(), ".", ev, lastGood)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error resolving changed files: %v\n", err)
+		os.Exit(1)
+	}
+
+	selected := changedApps(cfg.Apps, files, all)
+	switch {
+	case all:
+		fmt.Fprintln(os.Stderr, "changed apps: all apps")
+	case len(selected) == 0:
+		fmt.Fprintln(os.Stderr, "changed apps: none")
+	default:
+		names := make([]string, 0, len(selected))
+		for name := range selected {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		fmt.Fprintf(os.Stderr, "changed apps: %s\n", strings.Join(names, ", "))
+	}
+
+	matrix := buildMatrix(cfg, selected)
 	out, err := json.Marshal(matrix)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error encoding matrix: %v\n", err)

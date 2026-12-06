@@ -5,32 +5,49 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && 'release-main' || format('ci-{0}', github.run_id) }}
+  cancel-in-progress: false
+
 jobs:
   generate-matrix:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
+      has_apps: ${{ steps.matrix.outputs.has_apps }}
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Set up Go
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
       - id: matrix
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           matrix=$(go run ./util/ci/matrix-generator)
+          has_apps=$(jq -r '.include | length > 0' <<<"$matrix")
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "has_apps=$has_apps" >> "$GITHUB_OUTPUT"
 
   build-test:
     name: ${{ matrix.name }}
     needs: generate-matrix
+    if: needs.generate-matrix.outputs.has_apps == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -84,10 +101,28 @@ jobs:
             if [ $status -ne 0 ]; then exit $status; fi
           done
 
+  util-test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+
+      - name: Run util tests
+        run: go test ./util/...
+
   push:
     name: push ${{ matrix.name }}
     needs: [generate-matrix, build-test]
-    if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: needs.generate-matrix.outputs.has_apps == 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -100,6 +135,11 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
 
       - name: Build image
         env:
@@ -124,8 +164,51 @@ jobs:
           SHA: ${{ github.sha }}
         run: docker push "$IMAGE:$SHA"
 
+      - name: Check commit is head of main
+        if: matrix.has_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          head=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/commits/main" | jq -er .sha)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::error::Refusing to release: this run is for $GITHUB_SHA but the head of main is $head. Only the head of main may release."
+            exit 1
+          fi
+
+      - name: Mint release token
+        id: app-token
+        if: matrix.has_release
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ matrix.release_owner }}
+          repositories: ${{ matrix.release_repositories }}
+
+      - name: Resolve bot identity
+        id: bot
+        if: matrix.has_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SLUG: ${{ steps.app-token.outputs.app-slug }}
+        run: |
+          set -o pipefail
+          id=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/users/${SLUG}%5Bbot%5D" | jq -er .id)
+          echo "name=${SLUG}[bot]" >> "$GITHUB_OUTPUT"
+          echo "email=${id}+${SLUG}[bot]@users.noreply.github.com" >> "$GITHUB_OUTPUT"
+
+      - name: Release
+        if: matrix.has_release
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GIT_AUTHOR_NAME: ${{ steps.bot.outputs.name }}
+          GIT_AUTHOR_EMAIL: ${{ steps.bot.outputs.email }}
+          APP: ${{ matrix.name }}
+        run: go run ./util/ci/release --app "$APP"
+
   ci:
-    needs: [generate-matrix, build-test, push]
+    needs: [generate-matrix, build-test, util-test, push]
     if: always()
     runs-on: ubuntu-latest
     permissions: {}
@@ -134,12 +217,14 @@ jobs:
         env:
           GENERATE_MATRIX_RESULT: ${{ needs.generate-matrix.result }}
           BUILD_TEST_RESULT: ${{ needs.build-test.result }}
+          UTIL_TEST_RESULT: ${{ needs.util-test.result }}
           PUSH_RESULT: ${{ needs.push.result }}
         run: |
           echo "generate-matrix result: $GENERATE_MATRIX_RESULT"
           echo "build-test result: $BUILD_TEST_RESULT"
+          echo "util-test result: $UTIL_TEST_RESULT"
           echo "push result: $PUSH_RESULT"
-          if [[ "$GENERATE_MATRIX_RESULT" != "success" ]]; then
+          if [[ "$GENERATE_MATRIX_RESULT" != "success" || "$UTIL_TEST_RESULT" != "success" ]]; then
             exit 1
           fi
           for result in "$BUILD_TEST_RESULT" "$PUSH_RESULT"; do
