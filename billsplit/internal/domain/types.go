@@ -4,12 +4,11 @@ package domain
 import "time"
 
 type User struct {
-	Username     string   `json:"username"`
-	PasswordHash string   `json:"passwordHash"`
-	GroupIDs     []string `json:"groupIds"`
-	IsAdmin      bool     `json:"isAdmin"`
-	GoogleSub    string   `json:"googleSub,omitempty"`
-	GoogleEmail  string   `json:"googleEmail,omitempty"`
+	Username    string   `json:"username"`
+	GroupIDs    []string `json:"groupIds"`
+	IsAdmin     bool     `json:"isAdmin"`
+	GoogleSub   string   `json:"googleSub,omitempty"`
+	GoogleEmail string   `json:"googleEmail,omitempty"`
 }
 
 type Invite struct {
@@ -56,7 +55,7 @@ type Event struct {
 	Amount          float64            `json:"amount,omitempty"`
 	PaidBy          string             `json:"paidBy,omitempty"`
 	Splits          map[string]float64 `json:"splits,omitempty"`
-	OriginalExpense *OriginalExpense    `json:"originalExpense,omitempty"`
+	OriginalExpense *OriginalExpense   `json:"originalExpense,omitempty"`
 
 	// reversal fields
 	ReversedEventID string `json:"reversedEventId,omitempty"`

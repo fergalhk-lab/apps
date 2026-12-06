@@ -29,12 +29,12 @@ func registerAndCreateGroup(t *testing.T, auth *service.AuthService, invites *se
 
 	codeA, err := invites.GenerateInvite(ctx, false)
 	require.NoError(t, err, "generate invite alice: %v", err)
-	err = auth.Register(ctx, "alice", "pw", codeA)
+	_, err = auth.RegisterWithGoogle(ctx, "alice", "alice", codeA)
 	require.NoError(t, err, "register alice: %v", err)
 
 	codeB, err := invites.GenerateInvite(ctx, false)
 	require.NoError(t, err, "generate invite bob: %v", err)
-	err = auth.Register(ctx, "bob", "pw", codeB)
+	_, err = auth.RegisterWithGoogle(ctx, "bob", "bob", codeB)
 	require.NoError(t, err, "register bob: %v", err)
 
 	groupID, err = groups.CreateGroup(ctx, "alice", "Trip", "EUR", []string{"bob"})

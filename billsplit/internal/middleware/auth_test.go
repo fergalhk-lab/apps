@@ -23,8 +23,7 @@ func setupAuth(t *testing.T) (*service.AuthService, string) {
 	invites := service.NewInviteService(st, zaptest.NewLogger(t))
 	code, err := invites.GenerateInvite(context.Background(), false)
 	require.NoError(t, err)
-	require.NoError(t, auth.Register(context.Background(), "alice", "password123", code))
-	sess, err := auth.Login(context.Background(), "alice", "password123")
+	sess, err := auth.RegisterWithGoogle(context.Background(), "alice", "alice", code)
 	require.NoError(t, err)
 	return auth, sess.Token
 }

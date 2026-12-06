@@ -10,22 +10,73 @@ import (
 	"go.uber.org/zap"
 )
 
-func authRegisterHandler(auth *service.AuthService, logger *zap.Logger) http.HandlerFunc {
+func authConfigHandler(googleClientID string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"googleClientId": googleClientID})
+	}
+}
+
+func setSessionCookie(w http.ResponseWriter, sess service.Session, secure bool) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     middleware.SessionCookieName,
+		Value:    sess.Token,
+		HttpOnly: true,
+		SameSite: http.SameSiteStrictMode,
+		Secure:   secure,
+		Path:     "/",
+		MaxAge:   int(sess.ExpiresIn.Seconds()),
+	})
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"username": sess.Claims.Username,
+		"isAdmin":  sess.Claims.IsAdmin,
+	})
+}
+
+func googleLoginHandler(auth *service.AuthService, logger *zap.Logger, secureCookie bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
+			Credential string `json:"credential"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid request body")
+			return
+		}
+		sess, err := auth.LoginWithGoogle(r.Context(), req.Credential)
+		if err != nil {
+			switch {
+			case errors.Is(err, service.ErrInvalidToken):
+				writeError(w, http.StatusUnauthorized, "invalid google token")
+			case errors.Is(err, service.ErrNotRegistered):
+				writeError(w, http.StatusForbidden, "account not registered")
+			default:
+				logger.Error("google login failed", zap.Error(err))
+				writeError(w, http.StatusInternalServerError, "login failed")
+			}
+			return
+		}
+		setSessionCookie(w, sess, secureCookie)
+	}
+}
+
+func authRegisterHandler(auth *service.AuthService, logger *zap.Logger, secureCookie bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Credential string `json:"credential"`
 			Username   string `json:"username"`
-			Password   string `json:"password"`
 			InviteCode string `json:"inviteCode"`
 		}
 		if err := decodeJSON(r, &req); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid request body")
 			return
 		}
-		if err := auth.Register(r.Context(), req.Username, req.Password, req.InviteCode); err != nil {
+		sess, err := auth.RegisterWithGoogle(r.Context(), req.Credential, req.Username, req.InviteCode)
+		if err != nil {
 			switch {
-			case errors.Is(err, service.ErrInvalidInvite):
+			case errors.Is(err, service.ErrInvalidToken):
+				writeError(w, http.StatusUnauthorized, "invalid google token")
+			case errors.Is(err, service.ErrInvalidInvite), errors.Is(err, service.ErrInvalidUsername):
 				writeError(w, http.StatusBadRequest, err.Error())
-			case errors.Is(err, service.ErrUsernameTaken):
+			case errors.Is(err, service.ErrUsernameTaken), errors.Is(err, service.ErrGoogleAccountTaken):
 				writeError(w, http.StatusConflict, err.Error())
 			default:
 				logger.Error("registration failed", zap.Error(err))
@@ -33,38 +84,7 @@ func authRegisterHandler(auth *service.AuthService, logger *zap.Logger) http.Han
 			}
 			return
 		}
-		w.WriteHeader(http.StatusNoContent)
-	}
-}
-
-func authLoginHandler(auth *service.AuthService, secureCookie bool) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			Username string `json:"username"`
-			Password string `json:"password"`
-		}
-		if err := decodeJSON(r, &req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request body")
-			return
-		}
-		sess, err := auth.Login(r.Context(), req.Username, req.Password)
-		if err != nil {
-			writeError(w, http.StatusUnauthorized, "invalid credentials")
-			return
-		}
-		http.SetCookie(w, &http.Cookie{
-			Name:     middleware.SessionCookieName,
-			Value:    sess.Token,
-			HttpOnly: true,
-			SameSite: http.SameSiteStrictMode,
-			Secure:   secureCookie,
-			Path:     "/",
-			MaxAge:   int(sess.ExpiresIn.Seconds()),
-		})
-		writeJSON(w, http.StatusOK, map[string]interface{}{
-			"username": sess.Claims.Username,
-			"isAdmin":  sess.Claims.IsAdmin,
-		})
+		setSessionCookie(w, sess, secureCookie)
 	}
 }
 

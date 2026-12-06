@@ -13,15 +13,13 @@ import (
 	"github.com/fergalhk-lab/apps/billsplit/internal/store"
 	"github.com/golang-jwt/jwt/v5"
 	"go.uber.org/zap"
-	"golang.org/x/crypto/bcrypt"
 )
 
 const usersKey = "users.json"
 
 var (
-	ErrInvalidInvite  = errors.New("invalid or already-used invite code")
-	ErrUsernameTaken  = errors.New("username already taken")
-	ErrBadCredentials = errors.New("invalid username or password")
+	ErrInvalidInvite = errors.New("invalid or already-used invite code")
+	ErrUsernameTaken = errors.New("username already taken")
 
 	ErrInvalidToken       = errors.New("invalid google token")
 	ErrNotRegistered      = errors.New("google account is not registered")
@@ -62,66 +60,6 @@ func NewAuthService(s store.Store, verifier GoogleTokenVerifier, jwtSecret strin
 		expiry:    expiry,
 		logger:    logger.Named("service.auth"),
 	}
-}
-
-func (a *AuthService) Register(ctx context.Context, username, password, inviteCode string) error {
-	return withRetry(ctx, a.store, usersKey, a.logger, func(data []byte) ([]byte, error) {
-		ud, err := a.unmarshalOrEmpty(data)
-		if err != nil {
-			return nil, err
-		}
-
-		if !a.hasValidInvite(ud, inviteCode) {
-			return nil, ErrInvalidInvite
-		}
-		for _, u := range ud.Users {
-			if u.Username == username {
-				return nil, ErrUsernameTaken
-			}
-		}
-
-		hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-		if err != nil {
-			return nil, fmt.Errorf("hash password: %w", err)
-		}
-
-		isAdmin := a.inviteIsAdmin(ud, inviteCode)
-		for i := range ud.Invites {
-			if ud.Invites[i].Code == inviteCode {
-				ud.Invites[i].Used = true
-			}
-		}
-		ud.Users = append(ud.Users, domain.User{
-			Username:     username,
-			PasswordHash: string(hash),
-			GroupIDs:     []string{},
-			IsAdmin:      isAdmin,
-		})
-		return json.Marshal(ud)
-	})
-}
-
-func (a *AuthService) Login(ctx context.Context, username, password string) (Session, error) {
-	data, _, err := a.store.ReadObject(ctx, usersKey)
-	if errors.Is(err, store.ErrNotFound) {
-		return Session{}, ErrBadCredentials
-	}
-	if err != nil {
-		return Session{}, err
-	}
-	var ud domain.UsersData
-	if err := json.Unmarshal(data, &ud); err != nil {
-		return Session{}, err
-	}
-	for _, u := range ud.Users {
-		if u.Username == username {
-			if bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(password)) != nil {
-				return Session{}, ErrBadCredentials
-			}
-			return a.issueToken(Claims{Username: u.Username, IsAdmin: u.IsAdmin})
-		}
-	}
-	return Session{}, ErrBadCredentials
 }
 
 // ListUsers returns a summary of every registered user.

@@ -32,7 +32,7 @@ func TestCreateGroup(t *testing.T) {
 	ctx := context.Background()
 
 	code, _ := invites.GenerateInvite(ctx, false)
-	_ = auth.Register(ctx, "alice", "pw", code)
+	_, _ = auth.RegisterWithGoogle(ctx, "alice", "alice", code)
 
 	id, err := groups.CreateGroup(ctx, "alice", "Barcelona", "EUR", []string{})
 	require.NoError(t, err, "create group: %v", err)
@@ -44,7 +44,7 @@ func TestCreateGroup_UnknownMember(t *testing.T) {
 	ctx := context.Background()
 
 	code, _ := invites.GenerateInvite(ctx, false)
-	_ = auth.Register(ctx, "alice", "pw", code)
+	_, _ = auth.RegisterWithGoogle(ctx, "alice", "alice", code)
 
 	_, err := groups.CreateGroup(ctx, "alice", "Trip", "EUR", []string{"bob"})
 	require.Error(t, err, "expected error for unknown member")
@@ -55,7 +55,7 @@ func TestCreateGroup_DuplicateInMembers(t *testing.T) {
 	ctx := context.Background()
 
 	code, _ := invites.GenerateInvite(ctx, false)
-	_ = auth.Register(ctx, "alice", "pw", code)
+	_, _ = auth.RegisterWithGoogle(ctx, "alice", "alice", code)
 
 	_, err := groups.CreateGroup(ctx, "alice", "Trip", "EUR", []string{"bob", "bob"})
 	require.ErrorIs(t, err, service.ErrDuplicateMembers)
@@ -66,7 +66,7 @@ func TestCreateGroup_CreatorListedInMembers(t *testing.T) {
 	ctx := context.Background()
 
 	code, _ := invites.GenerateInvite(ctx, false)
-	_ = auth.Register(ctx, "alice", "pw", code)
+	_, _ = auth.RegisterWithGoogle(ctx, "alice", "alice", code)
 
 	_, err := groups.CreateGroup(ctx, "alice", "Trip", "EUR", []string{"alice"})
 	require.ErrorIs(t, err, service.ErrDuplicateMembers)
@@ -77,7 +77,7 @@ func TestListGroups(t *testing.T) {
 	ctx := context.Background()
 
 	code, _ := invites.GenerateInvite(ctx, false)
-	_ = auth.Register(ctx, "alice", "pw", code)
+	_, _ = auth.RegisterWithGoogle(ctx, "alice", "alice", code)
 
 	id, _ := groups.CreateGroup(ctx, "alice", "Barcelona", "EUR", []string{})
 	list, err := groups.ListGroups(ctx, "alice")
@@ -91,7 +91,7 @@ func TestGetGroup(t *testing.T) {
 	ctx := context.Background()
 
 	code, _ := invites.GenerateInvite(ctx, false)
-	_ = auth.Register(ctx, "alice", "pw", code)
+	_, _ = auth.RegisterWithGoogle(ctx, "alice", "alice", code)
 
 	id, _ := groups.CreateGroup(ctx, "alice", "Barcelona", "EUR", []string{})
 	detail, err := groups.GetGroup(ctx, id)
@@ -111,9 +111,9 @@ func TestGetGroup_IncludesSettlements(t *testing.T) {
 	expenses := service.NewExpenseService(st, zaptest.NewLogger(t))
 
 	codeA, _ := invites.GenerateInvite(ctx, false)
-	_ = auth.Register(ctx, "alice", "pw", codeA)
+	_, _ = auth.RegisterWithGoogle(ctx, "alice", "alice", codeA)
 	codeB, _ := invites.GenerateInvite(ctx, false)
-	_ = auth.Register(ctx, "bob", "pw", codeB)
+	_, _ = auth.RegisterWithGoogle(ctx, "bob", "bob", codeB)
 
 	gid, err := groups.CreateGroup(ctx, "alice", "Trip", "EUR", []string{"bob"})
 	require.NoError(t, err, "create group")
@@ -146,7 +146,7 @@ func TestListGroups_WarnsOnMissingGroup(t *testing.T) {
 	// Write a users.json where alice holds a group ID that has no group object in S3.
 	ud := domain.UsersData{
 		Users: []domain.User{
-			{Username: "alice", PasswordHash: "x", GroupIDs: []string{"nonexistent-id"}, IsAdmin: false},
+			{Username: "alice", GroupIDs: []string{"nonexistent-id"}, IsAdmin: false},
 		},
 		Invites: []domain.Invite{},
 	}
@@ -171,7 +171,7 @@ func TestDeleteGroup_AllBalancesZero(t *testing.T) {
 	ctx := context.Background()
 
 	code, _ := invites.GenerateInvite(ctx, false)
-	_ = auth.Register(ctx, "alice", "pw", code)
+	_, _ = auth.RegisterWithGoogle(ctx, "alice", "alice", code)
 
 	id, err := groups.CreateGroup(ctx, "alice", "Barcelona", "EUR", []string{})
 	require.NoError(t, err)
@@ -193,9 +193,9 @@ func TestDeleteGroup_OutstandingBalances(t *testing.T) {
 	expenses := service.NewExpenseService(st, zaptest.NewLogger(t))
 
 	codeA, _ := invites.GenerateInvite(ctx, false)
-	_ = auth.Register(ctx, "alice", "pw", codeA)
+	_, _ = auth.RegisterWithGoogle(ctx, "alice", "alice", codeA)
 	codeB, _ := invites.GenerateInvite(ctx, false)
-	_ = auth.Register(ctx, "bob", "pw", codeB)
+	_, _ = auth.RegisterWithGoogle(ctx, "bob", "bob", codeB)
 
 	gid, err := groups.CreateGroup(ctx, "alice", "Trip", "EUR", []string{"bob"})
 	require.NoError(t, err)

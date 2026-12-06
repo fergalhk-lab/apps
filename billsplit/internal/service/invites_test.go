@@ -23,7 +23,7 @@ func TestGenerateInvite(t *testing.T) {
 	require.NotEmpty(t, code, "expected non-empty code")
 
 	// New user can register with generated code
-	err = auth.Register(ctx, "bob", "pw", code)
+	_, err = auth.RegisterWithGoogle(ctx, "bob", "bob", code)
 	require.NoError(t, err, "register with generated invite: %v", err)
 }
 

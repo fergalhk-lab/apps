@@ -32,11 +32,13 @@ func newTestRouterWithFXRates(t *testing.T, rates map[string]float64) (http.Hand
 	// Register alice and bob, create a EUR group
 	codeA, err := invites.GenerateInvite(ctx, false)
 	require.NoError(t, err)
-	require.NoError(t, auth.Register(ctx, "alice", "password123", codeA))
+	_, err = auth.RegisterWithGoogle(ctx, "alice", "alice", codeA)
+	require.NoError(t, err)
 
 	codeB, err := invites.GenerateInvite(ctx, false)
 	require.NoError(t, err)
-	require.NoError(t, auth.Register(ctx, "bob", "password123", codeB))
+	_, err = auth.RegisterWithGoogle(ctx, "bob", "bob", codeB)
+	require.NoError(t, err)
 
 	groupID, err := groups.CreateGroup(ctx, "alice", "Trip", "EUR", []string{"bob"})
 	require.NoError(t, err)
@@ -56,16 +58,12 @@ func newTestRouterWithFXRates(t *testing.T, rates map[string]float64) (http.Hand
 		Invites:     invites,
 		FXRates:     fxCache,
 	}
-	return handler.NewRouter(svc, zaptest.NewLogger(t), false), groupID
+	return handler.NewRouter(svc, zaptest.NewLogger(t), false, "test-client-id"), groupID
 }
 
 func loginAs(t *testing.T, router http.Handler, username string) *http.Cookie {
 	t.Helper()
-	body, _ := json.Marshal(map[string]string{"username": username, "password": "password123"})
-	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	router.ServeHTTP(rr, req)
+	rr := postJSON(router, "/api/auth/google", `{"credential":"`+username+`"}`)
 	require.Equal(t, http.StatusOK, rr.Code)
 	cookie := sessionCookie(rr)
 	require.NotNil(t, cookie)

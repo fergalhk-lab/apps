@@ -31,41 +31,14 @@ func newAuthAndInviteServicesWithExpiry(t *testing.T, expiry time.Duration) (*se
 }
 
 // registerUser is a test helper: generates an invite then registers the user.
-func registerUser(t *testing.T, auth *service.AuthService, invites *service.InviteService, username, password string) {
+func registerUser(t *testing.T, auth *service.AuthService, invites *service.InviteService, username string) service.Session {
 	t.Helper()
-	code, err := invites.GenerateInvite(context.Background(), false)
-	require.NoError(t, err, "generate invite: %v", err)
-	err = auth.Register(context.Background(), username, password, code)
+	sess, err := auth.RegisterWithGoogle(context.Background(), username, username, newInvite(t, invites, false))
 	require.NoError(t, err, "register %s: %v", username, err)
+	return sess
 }
 
-func TestRegister_Success(t *testing.T) {
-	auth, invites := newAuthAndInviteServices(t)
-	registerUser(t, auth, invites, "alice", "password123") // no error = pass
-}
-
-func TestRegister_InvalidCode(t *testing.T) {
-	auth, _ := newAuthAndInviteServices(t)
-	err := auth.Register(context.Background(), "alice", "password123", "bad-code")
-	require.Error(t, err, "expected error for invalid invite code")
-}
-
-func TestLogin_Success(t *testing.T) {
-	auth, invites := newAuthAndInviteServices(t)
-	registerUser(t, auth, invites, "alice", "password123")
-	sess, err := auth.Login(context.Background(), "alice", "password123")
-	require.NoError(t, err, "login: %v", err)
-	require.NotEmpty(t, sess.Token, "expected non-empty token")
-}
-
-func TestLogin_WrongPassword(t *testing.T) {
-	auth, invites := newAuthAndInviteServices(t)
-	registerUser(t, auth, invites, "alice", "password123")
-	_, err := auth.Login(context.Background(), "alice", "wrong")
-	require.Error(t, err, "expected error for wrong password")
-}
-
-func TestLogin_TokenExpiryTracksConfiguredDuration(t *testing.T) {
+func TestRegisterWithGoogle_TokenExpiryTracksConfiguredDuration(t *testing.T) {
 	const expiry = 720 * time.Hour
 	auth, invites := newAuthAndInviteServicesWithExpiry(t, expiry)
 	issuedAt := time.Now()
@@ -90,8 +63,7 @@ func TestLogin_TokenExpiryTracksConfiguredDuration(t *testing.T) {
 
 func TestVerifyToken(t *testing.T) {
 	auth, invites := newAuthAndInviteServices(t)
-	registerUser(t, auth, invites, "alice", "password123")
-	sess, _ := auth.Login(context.Background(), "alice", "password123")
+	sess := registerUser(t, auth, invites, "alice")
 	claims, err := auth.VerifyToken(sess.Token)
 	require.NoError(t, err, "verify: %v", err)
 	assert.Equal(t, "alice", claims.Username)
@@ -99,8 +71,8 @@ func TestVerifyToken(t *testing.T) {
 
 func TestListUsers_ReturnsAllUsers(t *testing.T) {
 	auth, invites := newAuthAndInviteServices(t)
-	registerUser(t, auth, invites, "alice", "password123")
-	registerUser(t, auth, invites, "bob", "password123")
+	registerUser(t, auth, invites, "alice")
+	registerUser(t, auth, invites, "bob")
 
 	users, err := auth.ListUsers(context.Background())
 	require.NoError(t, err, "list users: %v", err)
@@ -117,11 +89,9 @@ func TestListUsers_ReturnsAllUsers(t *testing.T) {
 
 func TestListUsers_AdminFlagPreserved(t *testing.T) {
 	auth, invites := newAuthAndInviteServices(t)
-	registerUser(t, auth, invites, "alice", "password123") // non-admin
+	registerUser(t, auth, invites, "alice") // non-admin
 
-	adminCode, err := invites.GenerateInvite(context.Background(), true)
-	require.NoError(t, err, "generate admin invite: %v", err)
-	err = auth.Register(context.Background(), "adminuser", "password123", adminCode)
+	_, err := auth.RegisterWithGoogle(context.Background(), "adminuser", "adminuser", newInvite(t, invites, true))
 	require.NoError(t, err, "register adminuser: %v", err)
 
 	users, err := auth.ListUsers(context.Background())

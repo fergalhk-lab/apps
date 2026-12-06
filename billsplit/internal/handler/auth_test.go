@@ -27,13 +27,19 @@ const testAuthExpiry = 720 * time.Hour
 // newTestRouter registers alice and returns a router with secureCookie=false
 // (httptest doesn't use HTTPS).
 func newTestRouter(t *testing.T) http.Handler {
+	r, _ := newTestRouterWithInvites(t)
+	return r
+}
+
+func newTestRouterWithInvites(t *testing.T) (http.Handler, *service.InviteService) {
 	t.Helper()
 	st := testutil.NewTestStore(t)
 	auth := service.NewAuthService(st, testutil.NewFakeGoogleVerifier(), "test-secret", testAuthExpiry, zaptest.NewLogger(t))
 	invites := service.NewInviteService(st, zaptest.NewLogger(t))
 	code, err := invites.GenerateInvite(context.Background(), false)
 	require.NoError(t, err)
-	require.NoError(t, auth.Register(context.Background(), "alice", "password123", code))
+	_, err = auth.RegisterWithGoogle(context.Background(), "alice", "alice", code)
+	require.NoError(t, err)
 
 	svc := handler.Services{
 		Auth:        auth,
@@ -43,7 +49,7 @@ func newTestRouter(t *testing.T) http.Handler {
 		Invites:     invites,
 		FXRates:     fxrates.NewCache(st, zaptest.NewLogger(t)),
 	}
-	return handler.NewRouter(svc, zaptest.NewLogger(t), false)
+	return handler.NewRouter(svc, zaptest.NewLogger(t), false, "test-client-id"), invites
 }
 
 func sessionCookie(rr *httptest.ResponseRecorder) *http.Cookie {
@@ -55,15 +61,28 @@ func sessionCookie(rr *httptest.ResponseRecorder) *http.Cookie {
 	return nil
 }
 
-func TestLoginHandler_SetsCookieAndReturnsIdentity(t *testing.T) {
-	router := newTestRouter(t)
-
-	body := `{"username":"alice","password":"password123"}`
-	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewBufferString(body))
+func postJSON(router http.Handler, path, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, path, bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
 	rr := httptest.NewRecorder()
 	router.ServeHTTP(rr, req)
+	return rr
+}
 
+func newInviteCode(t *testing.T, invites *service.InviteService) string {
+	t.Helper()
+	code, err := invites.GenerateInvite(context.Background(), false)
+	require.NoError(t, err)
+	return code
+}
+
+func registerBody(credential, username, code string) string {
+	b, _ := json.Marshal(map[string]string{"credential": credential, "username": username, "inviteCode": code})
+	return string(b)
+}
+
+func requireSessionResponse(t *testing.T, rr *httptest.ResponseRecorder, username string) {
+	t.Helper()
 	require.Equal(t, http.StatusOK, rr.Code)
 
 	cookie := sessionCookie(rr)
@@ -75,21 +94,81 @@ func TestLoginHandler_SetsCookieAndReturnsIdentity(t *testing.T) {
 
 	var resp map[string]interface{}
 	require.NoError(t, json.NewDecoder(rr.Body).Decode(&resp))
-	assert.Equal(t, "alice", resp["username"])
+	assert.Equal(t, username, resp["username"])
 	assert.Equal(t, false, resp["isAdmin"])
 }
 
-func TestLoginHandler_InvalidCredentials_Returns401(t *testing.T) {
+func TestAuthConfigHandler_ReturnsClientID(t *testing.T) {
 	router := newTestRouter(t)
-
-	body := `{"username":"alice","password":"wrong"}`
-	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewBufferString(body))
-	req.Header.Set("Content-Type", "application/json")
 	rr := httptest.NewRecorder()
-	router.ServeHTTP(rr, req)
+	router.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/auth/config", nil))
 
+	require.Equal(t, http.StatusOK, rr.Code)
+	var resp map[string]interface{}
+	require.NoError(t, json.NewDecoder(rr.Body).Decode(&resp))
+	assert.Equal(t, "test-client-id", resp["googleClientId"])
+}
+
+func TestGoogleLoginHandler_SetsCookieAndReturnsIdentity(t *testing.T) {
+	rr := postJSON(newTestRouter(t), "/api/auth/google", `{"credential":"alice"}`)
+	requireSessionResponse(t, rr, "alice")
+}
+
+func TestGoogleLoginHandler_NotRegistered(t *testing.T) {
+	rr := postJSON(newTestRouter(t), "/api/auth/google", `{"credential":"carol"}`)
+
+	assert.Equal(t, http.StatusForbidden, rr.Code)
+	var resp map[string]interface{}
+	require.NoError(t, json.NewDecoder(rr.Body).Decode(&resp))
+	assert.Equal(t, "account not registered", resp["error"])
+	assert.Nil(t, sessionCookie(rr))
+}
+
+func TestGoogleLoginHandler_InvalidToken(t *testing.T) {
+	rr := postJSON(newTestRouter(t), "/api/auth/google", `{"credential":"invalid"}`)
 	assert.Equal(t, http.StatusUnauthorized, rr.Code)
-	assert.Nil(t, sessionCookie(rr), "no cookie should be set on failed login")
+	assert.Nil(t, sessionCookie(rr))
+}
+
+func TestRegisterHandler_SetsCookie(t *testing.T) {
+	router, invites := newTestRouterWithInvites(t)
+	rr := postJSON(router, "/api/auth/register", registerBody("bob", "bob", newInviteCode(t, invites)))
+	requireSessionResponse(t, rr, "bob")
+}
+
+func TestRegisterHandler_InvalidInvite(t *testing.T) {
+	rr := postJSON(newTestRouter(t), "/api/auth/register", registerBody("bob", "bob", "bad-code"))
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+	assert.Nil(t, sessionCookie(rr))
+}
+
+func TestRegisterHandler_UsernameTaken(t *testing.T) {
+	router, invites := newTestRouterWithInvites(t)
+	rr := postJSON(router, "/api/auth/register", registerBody("bob", "alice", newInviteCode(t, invites)))
+	assert.Equal(t, http.StatusConflict, rr.Code)
+}
+
+func TestRegisterHandler_GoogleAccountTaken(t *testing.T) {
+	router, invites := newTestRouterWithInvites(t)
+	rr := postJSON(router, "/api/auth/register", registerBody("alice", "alice2", newInviteCode(t, invites)))
+	assert.Equal(t, http.StatusConflict, rr.Code)
+}
+
+func TestRegisterHandler_EmptyUsername(t *testing.T) {
+	router, invites := newTestRouterWithInvites(t)
+	rr := postJSON(router, "/api/auth/register", registerBody("bob", "", newInviteCode(t, invites)))
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+}
+
+func TestRegisterHandler_InvalidToken(t *testing.T) {
+	router, invites := newTestRouterWithInvites(t)
+	rr := postJSON(router, "/api/auth/register", registerBody("invalid", "bob", newInviteCode(t, invites)))
+	assert.Equal(t, http.StatusUnauthorized, rr.Code)
+}
+
+func TestPasswordLoginRouteRemoved(t *testing.T) {
+	rr := postJSON(newTestRouter(t), "/api/auth/login", `{"username":"alice","password":"x"}`)
+	assert.Contains(t, []int{http.StatusNotFound, http.StatusMethodNotAllowed}, rr.Code)
 }
 
 func TestLogoutHandler_ClearsCookieAndReturns204(t *testing.T) {
