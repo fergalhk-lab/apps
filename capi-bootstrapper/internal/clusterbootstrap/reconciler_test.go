@@ -2,22 +2,17 @@ package clusterbootstrap_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/aws/smithy-go"
+	ackiam "github.com/aws-controllers-k8s/iam-controller/apis/v1alpha1"
+	ackv1alpha1 "github.com/aws-controllers-k8s/runtime/apis/core/v1alpha1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -29,119 +24,23 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	"github.com/fergalhk-lab/apps/capi-bootstrapper/api/v1alpha1"
-	"github.com/fergalhk-lab/apps/capi-bootstrapper/internal/awsiam"
 	"github.com/fergalhk-lab/apps/capi-bootstrapper/internal/clusterbootstrap"
 )
 
 const (
-	accountID = "123456789012"
-	timeout   = 15 * time.Second
-	tick      = 100 * time.Millisecond
+	timeout = 15 * time.Second
+	tick    = 100 * time.Millisecond
+	quiet   = 2 * time.Second
 )
 
-var (
-	k8sClient client.Client
-	fake      = newFakeIAM()
-)
-
-// fakeIAM is an in-memory OIDCProviders. It keeps the IAM behaviour that the
-// reconciler depends on: the ARN is the account plus the URL without "https://",
-// Get returns the tags, and Create fails if the provider exists.
-type fakeIAM struct {
-	mu        sync.Mutex
-	providers map[string]*awsiam.Provider
-	getErrs   map[string]func() error
-	getCalls  map[string]int
-}
-
-func newFakeIAM() *fakeIAM {
-	return &fakeIAM{providers: map[string]*awsiam.Provider{}, getErrs: map[string]func() error{}, getCalls: map[string]int{}}
-}
-
-func (f *fakeIAM) AccountID(context.Context) (string, error) { return accountID, nil }
-
-func (f *fakeIAM) Get(_ context.Context, arn string) (*awsiam.Provider, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.getCalls[arn]++
-	if errFn := f.getErrs[arn]; errFn != nil {
-		return nil, errFn()
-	}
-	p, ok := f.providers[arn]
-	if !ok {
-		return nil, fmt.Errorf("%w: %s", awsiam.ErrNotFound, arn)
-	}
-	return copyProvider(p), nil
-}
-
-func (f *fakeIAM) Create(_ context.Context, issuerURL string, clientIDs []string, tags map[string]string) (string, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	arn := awsiam.ProviderARN(accountID, issuerURL)
-	if _, ok := f.providers[arn]; ok {
-		return "", fmt.Errorf("entity already exists: %s", arn)
-	}
-	f.providers[arn] = &awsiam.Provider{ARN: arn, ClientIDs: slices.Clone(clientIDs), Tags: maps.Clone(tags)}
-	return arn, nil
-}
-
-func (f *fakeIAM) AddClientID(_ context.Context, arn, clientID string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	p, ok := f.providers[arn]
-	if !ok {
-		return fmt.Errorf("%w: %s", awsiam.ErrNotFound, arn)
-	}
-	if !slices.Contains(p.ClientIDs, clientID) {
-		p.ClientIDs = append(p.ClientIDs, clientID)
-	}
-	return nil
-}
-
-func (f *fakeIAM) Delete(_ context.Context, arn string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	delete(f.providers, arn)
-	return nil
-}
-
-func (f *fakeIAM) seed(issuerURL string, clientIDs []string, tags map[string]string) string {
-	arn, err := f.Create(context.Background(), issuerURL, clientIDs, tags)
-	if err != nil {
-		panic(err)
-	}
-	return arn
-}
-
-func (f *fakeIAM) setGetErr(arn string, errFn func() error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.getErrs[arn] = errFn
-}
-
-func (f *fakeIAM) getCallCount(arn string) int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.getCalls[arn]
-}
-
-func (f *fakeIAM) provider(arn string) *awsiam.Provider {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	p, ok := f.providers[arn]
-	if !ok {
-		return nil
-	}
-	return copyProvider(p)
-}
-
-func copyProvider(p *awsiam.Provider) *awsiam.Provider {
-	return &awsiam.Provider{ARN: p.ARN, ClientIDs: slices.Clone(p.ClientIDs), Tags: maps.Clone(p.Tags)}
-}
+var k8sClient client.Client
 
 func TestMain(m *testing.M) {
 	testEnv := &envtest.Environment{
-		CRDDirectoryPaths:     []string{filepath.Join("..", "..", "config", "crd")},
+		CRDDirectoryPaths: []string{
+			filepath.Join("..", "..", "config", "crd"),
+			filepath.Join("testdata", "crds"),
+		},
 		ErrorIfCRDPathMissing: true,
 	}
 	cfg, err := testEnv.Start()
@@ -152,6 +51,7 @@ func TestMain(m *testing.M) {
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(v1alpha1.AddToScheme(scheme))
+	utilruntime.Must(ackiam.AddToScheme(scheme))
 
 	k8sClient, err = client.New(cfg, client.Options{Scheme: scheme})
 	if err != nil {
@@ -163,10 +63,8 @@ func TestMain(m *testing.M) {
 		panic(fmt.Sprintf("create manager: %v", err))
 	}
 	if err := (&clusterbootstrap.ClusterReconciler{
-		Client:         mgr.GetClient(),
-		Scheme:         mgr.GetScheme(),
-		IAM:            fake,
-		ResyncInterval: 2 * time.Second,
+		Client: mgr.GetClient(),
+		Scheme: mgr.GetScheme(),
 	}).SetupWithManager(mgr); err != nil {
 		panic(fmt.Sprintf("setup controller: %v", err))
 	}
@@ -193,219 +91,230 @@ func newNamespace(t *testing.T) string {
 	return ns.Name
 }
 
-// issuerURL returns an issuer URL that no other test uses.
 func issuerURL(ns string) string {
 	return "https://" + ns + "-issuer.example.com"
 }
 
-func createCluster(t *testing.T, ns, name, url string) *v1alpha1.Cluster {
+func providerARN(ns string) string {
+	return "arn:aws:iam::123456789012:oidc-provider/" + ns + "-issuer.example.com"
+}
+
+func newCluster(t *testing.T, ns, url string) *v1alpha1.Cluster {
 	t.Helper()
 	c := &v1alpha1.Cluster{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+		ObjectMeta: metav1.ObjectMeta{Name: "prod-1", Namespace: ns},
 		Spec: v1alpha1.ClusterSpec{
-			ClusterRef: v1alpha1.ClusterReference{APIVersion: "cluster.x-k8s.io/v1beta1", Kind: "Cluster", Name: name},
+			ClusterRef:    v1alpha1.ClusterReference{APIVersion: "cluster.x-k8s.io/v1beta1", Kind: "Cluster", Name: "prod-1"},
+			OIDCIssuerURL: url,
 		},
-	}
-	if url != "" {
-		c.Spec.OIDCIssuerURL = url
 	}
 	require.NoError(t, k8sClient.Create(context.Background(), c))
 	return c
 }
 
-func getCluster(t require.TestingT, ns, name string) *v1alpha1.Cluster {
-	c := &v1alpha1.Cluster{}
-	require.NoError(t, k8sClient.Get(context.Background(), client.ObjectKey{Namespace: ns, Name: name}, c))
-	return c
+func getCluster(t require.TestingT, c *v1alpha1.Cluster) *v1alpha1.Cluster {
+	got := &v1alpha1.Cluster{}
+	require.NoError(t, k8sClient.Get(context.Background(), client.ObjectKeyFromObject(c), got))
+	return got
 }
 
-// waitForCondition waits until the IAM condition has the given status and reason, and returns the object.
-func waitForCondition(t *testing.T, ns, name string, status metav1.ConditionStatus, reason string) *v1alpha1.Cluster {
+// getProvider waits until the ACK object for c exists and returns it.
+func getProvider(t *testing.T, c *v1alpha1.Cluster) *ackiam.OpenIDConnectProvider {
 	t.Helper()
-	var c *v1alpha1.Cluster
+	p := &ackiam.OpenIDConnectProvider{}
 	require.EventuallyWithT(t, func(ct *assert.CollectT) {
-		c = getCluster(ct, ns, name)
-		cond := meta.FindStatusCondition(c.Status.Conditions, v1alpha1.ConditionIAMOIDCProviderReady)
+		require.NoError(ct, k8sClient.Get(context.Background(), client.ObjectKeyFromObject(c), p))
+	}, timeout, tick)
+	return p
+}
+
+func ackCondition(typ ackv1alpha1.ConditionType, status corev1.ConditionStatus, message string) *ackv1alpha1.Condition {
+	cond := &ackv1alpha1.Condition{Type: typ, Status: status}
+	if message != "" {
+		cond.Message = &message
+	}
+	return cond
+}
+
+// setACKStatus writes the status that the ACK IAM controller would write.
+func setACKStatus(t *testing.T, c *v1alpha1.Cluster, arn string, conds ...*ackv1alpha1.Condition) {
+	t.Helper()
+	require.EventuallyWithT(t, func(ct *assert.CollectT) {
+		p := &ackiam.OpenIDConnectProvider{}
+		require.NoError(ct, k8sClient.Get(context.Background(), client.ObjectKeyFromObject(c), p))
+		account := ackv1alpha1.AWSAccountID("123456789012")
+		region := ackv1alpha1.AWSRegion("eu-west-1")
+		p.Status.ACKResourceMetadata = &ackv1alpha1.ResourceMetadata{OwnerAccountID: &account, Region: &region}
+		if arn != "" {
+			name := ackv1alpha1.AWSResourceName(arn)
+			p.Status.ACKResourceMetadata.ARN = &name
+		}
+		p.Status.Conditions = conds
+		require.NoError(ct, k8sClient.Status().Update(context.Background(), p))
+	}, timeout, tick)
+}
+
+// waitForCondition waits until the IAM condition has the given status and reason, and returns the Cluster.
+// An empty message is not checked.
+func waitForCondition(t *testing.T, c *v1alpha1.Cluster, status metav1.ConditionStatus, reason, message string) *v1alpha1.Cluster {
+	t.Helper()
+	var got *v1alpha1.Cluster
+	require.EventuallyWithT(t, func(ct *assert.CollectT) {
+		got = getCluster(ct, c)
+		cond := meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionIAMOIDCProviderReady)
 		require.NotNil(ct, cond)
 		assert.Equal(ct, status, cond.Status)
 		assert.Equal(ct, reason, cond.Reason)
+		if message != "" {
+			assert.Equal(ct, message, cond.Message)
+		}
 	}, timeout, tick)
-	return c
-}
-
-func deleteAndWaitGone(t *testing.T, ns, name string) {
-	t.Helper()
-	require.NoError(t, k8sClient.Delete(context.Background(), &v1alpha1.Cluster{
-		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name},
-	}))
-	require.Eventually(t, func() bool {
-		err := k8sClient.Get(context.Background(), client.ObjectKey{Namespace: ns, Name: name}, &v1alpha1.Cluster{})
-		return apierrors.IsNotFound(err)
-	}, timeout, tick)
-}
-
-func ownerTag(ns, name string) map[string]string {
-	return map[string]string{clusterbootstrap.TagCluster: ns + "/" + name}
+	return got
 }
 
 func TestCreatesProvider(t *testing.T) {
 	ns := newNamespace(t)
-	url := issuerURL(ns)
-	arn := awsiam.ProviderARN(accountID, url)
-	createCluster(t, ns, "a", url)
+	c := newCluster(t, ns, issuerURL(ns))
 
-	c := waitForCondition(t, ns, "a", metav1.ConditionTrue, v1alpha1.ReasonCreated)
+	p := getProvider(t, c)
+	assert.Equal(t, issuerURL(ns), *p.Spec.URL)
+	require.Len(t, p.Spec.ClientIDs, 1)
+	assert.Equal(t, clusterbootstrap.ClientIDSTS, *p.Spec.ClientIDs[0])
+	assert.Empty(t, p.Spec.Thumbprints)
+	require.Len(t, p.Spec.Tags, 1)
+	assert.Equal(t, clusterbootstrap.TagCluster, *p.Spec.Tags[0].Key)
+	assert.Equal(t, ns+"/prod-1", *p.Spec.Tags[0].Value)
 
-	p := fake.provider(arn)
-	require.NotNil(t, p)
-	assert.Equal(t, []string{"sts.amazonaws.com"}, p.ClientIDs)
-	assert.Equal(t, ownerTag(ns, "a"), p.Tags)
+	owner := metav1.GetControllerOf(p)
+	require.NotNil(t, owner)
+	assert.Equal(t, "Cluster", owner.Kind)
+	assert.Equal(t, "cluster-api.fergal.website/v1alpha1", owner.APIVersion)
+	assert.Equal(t, c.UID, owner.UID)
 
-	require.NotNil(t, c.Status.AWS)
-	assert.Equal(t, arn, c.Status.AWS.OIDCProviderARN)
-	assert.Equal(t, c.Generation, c.Status.ObservedGeneration)
-	assert.Contains(t, c.Finalizers, v1alpha1.FinalizerIAMOIDCProvider)
+	got := waitForCondition(t, c, metav1.ConditionFalse, v1alpha1.ReasonProviderNotReady, "")
+	assert.Nil(t, got.Status.AWS)
 }
 
-func TestAdoptsOwnedProvider(t *testing.T) {
+func TestReadyWhenSynced(t *testing.T) {
+	ns := newNamespace(t)
+	c := newCluster(t, ns, issuerURL(ns))
+	getProvider(t, c)
+
+	setACKStatus(t, c, providerARN(ns), ackCondition(ackv1alpha1.ConditionTypeResourceSynced, corev1.ConditionTrue, ""))
+
+	got := waitForCondition(t, c, metav1.ConditionTrue, v1alpha1.ReasonCreated, "")
+	require.NotNil(t, got.Status.AWS)
+	assert.Equal(t, providerARN(ns), got.Status.AWS.OIDCProviderARN)
+	assert.Equal(t, got.Generation, got.Status.ObservedGeneration)
+}
+
+func TestSyncedWithoutARNNotReady(t *testing.T) {
+	ns := newNamespace(t)
+	c := newCluster(t, ns, issuerURL(ns))
+	getProvider(t, c)
+
+	setACKStatus(t, c, "", ackCondition(ackv1alpha1.ConditionTypeResourceSynced, corev1.ConditionTrue, "synced"))
+
+	waitForCondition(t, c, metav1.ConditionFalse, v1alpha1.ReasonProviderNotReady, "synced")
+	require.Never(t, func() bool {
+		got := getCluster(t, c)
+		return got.Status.AWS != nil || meta.IsStatusConditionTrue(got.Status.Conditions, v1alpha1.ConditionIAMOIDCProviderReady)
+	}, quiet, tick)
+}
+
+func TestTerminalConditionShown(t *testing.T) {
+	ns := newNamespace(t)
+	c := newCluster(t, ns, issuerURL(ns))
+	getProvider(t, c)
+
+	setACKStatus(t, c, "",
+		ackCondition(ackv1alpha1.ConditionTypeResourceSynced, corev1.ConditionFalse, "not synced"),
+		ackCondition(ackv1alpha1.ConditionTypeTerminal, corev1.ConditionTrue, "EntityAlreadyExists: provider exists"))
+
+	waitForCondition(t, c, metav1.ConditionFalse, v1alpha1.ReasonProviderNotReady, "EntityAlreadyExists: provider exists")
+}
+
+func TestReadyGoesFalse(t *testing.T) {
+	ns := newNamespace(t)
+	c := newCluster(t, ns, issuerURL(ns))
+	getProvider(t, c)
+
+	setACKStatus(t, c, providerARN(ns), ackCondition(ackv1alpha1.ConditionTypeResourceSynced, corev1.ConditionTrue, ""))
+	waitForCondition(t, c, metav1.ConditionTrue, v1alpha1.ReasonCreated, "")
+
+	setACKStatus(t, c, providerARN(ns), ackCondition(ackv1alpha1.ConditionTypeResourceSynced, corev1.ConditionFalse, "sync failed"))
+	got := waitForCondition(t, c, metav1.ConditionFalse, v1alpha1.ReasonProviderNotReady, "sync failed")
+	assert.Nil(t, got.Status.AWS)
+}
+
+func TestNotOwned(t *testing.T) {
 	ns := newNamespace(t)
 	url := issuerURL(ns)
-	arn := fake.seed(url, []string{"sts.amazonaws.com"}, ownerTag(ns, "a"))
-	createCluster(t, ns, "a", url)
+	other := "other"
+	existing := &ackiam.OpenIDConnectProvider{
+		ObjectMeta: metav1.ObjectMeta{Name: "prod-1", Namespace: ns},
+		Spec:       ackiam.OpenIDConnectProviderSpec{URL: &url, ClientIDs: []*string{&other}},
+	}
+	require.NoError(t, k8sClient.Create(context.Background(), existing))
 
-	c := waitForCondition(t, ns, "a", metav1.ConditionTrue, v1alpha1.ReasonCreated)
-	require.NotNil(t, c.Status.AWS)
-	assert.Equal(t, arn, c.Status.AWS.OIDCProviderARN)
+	c := newCluster(t, ns, url)
+
+	got := waitForCondition(t, c, metav1.ConditionFalse, v1alpha1.ReasonProviderNotOwned, "")
+	assert.Nil(t, got.Status.AWS)
+
+	p := getProvider(t, c)
+	assert.Empty(t, p.OwnerReferences)
+	require.Len(t, p.Spec.ClientIDs, 1)
+	assert.Equal(t, "other", *p.Spec.ClientIDs[0])
+	assert.Empty(t, p.Spec.Tags)
 }
 
-func TestAddsMissingClientID(t *testing.T) {
+func TestRestoresDriftedSpec(t *testing.T) {
 	ns := newNamespace(t)
-	url := issuerURL(ns)
-	arn := fake.seed(url, []string{"other"}, ownerTag(ns, "a"))
-	createCluster(t, ns, "a", url)
+	c := newCluster(t, ns, issuerURL(ns))
+	p := getProvider(t, c)
 
-	waitForCondition(t, ns, "a", metav1.ConditionTrue, v1alpha1.ReasonCreated)
-	assert.ElementsMatch(t, []string{"other", "sts.amazonaws.com"}, fake.provider(arn).ClientIDs)
+	other := "other"
+	p.Spec.ClientIDs = []*string{&other}
+	require.NoError(t, k8sClient.Update(context.Background(), p))
+
+	require.EventuallyWithT(t, func(ct *assert.CollectT) {
+		got := &ackiam.OpenIDConnectProvider{}
+		require.NoError(ct, k8sClient.Get(context.Background(), client.ObjectKeyFromObject(c), got))
+		require.Len(ct, got.Spec.ClientIDs, 1)
+		assert.Equal(ct, clusterbootstrap.ClientIDSTS, *got.Spec.ClientIDs[0])
+	}, timeout, tick)
 }
 
-func TestNotOwnedNoTag(t *testing.T) {
+func TestKeepsLateInitializedThumbprints(t *testing.T) {
 	ns := newNamespace(t)
-	url := issuerURL(ns)
-	arn := fake.seed(url, []string{"sts.amazonaws.com"}, nil)
-	createCluster(t, ns, "a", url)
+	c := newCluster(t, ns, issuerURL(ns))
+	p := getProvider(t, c)
 
-	c := waitForCondition(t, ns, "a", metav1.ConditionFalse, v1alpha1.ReasonProviderNotOwned)
-	assert.Nil(t, c.Status.AWS)
+	thumbprint := "9e99a48a9960b14926bb7f3b02e22da2b0ab7280"
+	p.Spec.Thumbprints = []*string{&thumbprint}
+	require.NoError(t, k8sClient.Update(context.Background(), p))
 
-	deleteAndWaitGone(t, ns, "a")
-	p := fake.provider(arn)
-	require.NotNil(t, p)
-	assert.Empty(t, p.Tags)
-}
+	// A label change on the Cluster starts a reconcile.
+	got := getCluster(t, c)
+	got.Labels = map[string]string{"touch": "1"}
+	require.NoError(t, k8sClient.Update(context.Background(), got))
 
-func TestNotOwnedByOtherObject(t *testing.T) {
-	nsX := newNamespace(t)
-	nsY := newNamespace(t)
-	url := issuerURL(nsX)
-	arn := awsiam.ProviderARN(accountID, url)
-
-	createCluster(t, nsX, "a", url)
-	waitForCondition(t, nsX, "a", metav1.ConditionTrue, v1alpha1.ReasonCreated)
-
-	createCluster(t, nsY, "b", url)
-	waitForCondition(t, nsY, "b", metav1.ConditionFalse, v1alpha1.ReasonProviderNotOwned)
-
-	deleteAndWaitGone(t, nsY, "b")
-	p := fake.provider(arn)
-	require.NotNil(t, p)
-	assert.Equal(t, ownerTag(nsX, "a"), p.Tags)
-}
-
-func TestRecreatesDeletedProvider(t *testing.T) {
-	ns := newNamespace(t)
-	url := issuerURL(ns)
-	arn := awsiam.ProviderARN(accountID, url)
-	createCluster(t, ns, "a", url)
-	waitForCondition(t, ns, "a", metav1.ConditionTrue, v1alpha1.ReasonCreated)
-
-	require.NoError(t, fake.Delete(context.Background(), arn))
-	require.Eventually(t, func() bool { return fake.provider(arn) != nil }, timeout, tick)
-}
-
-func TestDeletesProvider(t *testing.T) {
-	ns := newNamespace(t)
-	url := issuerURL(ns)
-	arn := awsiam.ProviderARN(accountID, url)
-	createCluster(t, ns, "a", url)
-	waitForCondition(t, ns, "a", metav1.ConditionTrue, v1alpha1.ReasonCreated)
-
-	deleteAndWaitGone(t, ns, "a")
-	assert.Nil(t, fake.provider(arn))
-}
-
-func TestDeleteWithEmptyStatus(t *testing.T) {
-	ns := newNamespace(t)
-	url := issuerURL(ns)
-	arn := fake.seed(url, []string{"sts.amazonaws.com"}, ownerTag(ns, "a"))
-	createCluster(t, ns, "a", url)
-	c := waitForCondition(t, ns, "a", metav1.ConditionTrue, v1alpha1.ReasonCreated)
-
-	c.Status.AWS = nil
-	require.NoError(t, k8sClient.Status().Update(context.Background(), c))
-	deleteAndWaitGone(t, ns, "a")
-	assert.Nil(t, fake.provider(arn))
+	require.Never(t, func() bool {
+		cur := &ackiam.OpenIDConnectProvider{}
+		if err := k8sClient.Get(context.Background(), client.ObjectKeyFromObject(c), cur); err != nil {
+			return true
+		}
+		return len(cur.Spec.Thumbprints) != 1 || *cur.Spec.Thumbprints[0] != thumbprint
+	}, quiet, tick)
 }
 
 func TestNoIssuerURL(t *testing.T) {
 	ns := newNamespace(t)
-	createCluster(t, ns, "a", "")
+	c := newCluster(t, ns, "")
 
 	require.Never(t, func() bool {
-		c := getCluster(t, ns, "a")
-		return len(c.Finalizers) > 0 ||
-			meta.FindStatusCondition(c.Status.Conditions, v1alpha1.ConditionIAMOIDCProviderReady) != nil
-	}, 3*time.Second, tick)
-
-	url := issuerURL(ns)
-	c := getCluster(t, ns, "a")
-	c.Spec.OIDCIssuerURL = url
-	require.NoError(t, k8sClient.Update(context.Background(), c))
-
-	waitForCondition(t, ns, "a", metav1.ConditionTrue, v1alpha1.ReasonCreated)
-	assert.NotNil(t, fake.provider(awsiam.ProviderARN(accountID, url)))
-}
-
-func TestAWSErrorSetsCondition(t *testing.T) {
-	ns := newNamespace(t)
-	url := issuerURL(ns)
-	fake.setGetErr(awsiam.ProviderARN(accountID, url), func() error { return errors.New("access denied") })
-	createCluster(t, ns, "a", url)
-
-	c := waitForCondition(t, ns, "a", metav1.ConditionFalse, v1alpha1.ReasonAWSError)
-	cond := meta.FindStatusCondition(c.Status.Conditions, v1alpha1.ConditionIAMOIDCProviderReady)
-	assert.Contains(t, cond.Message, "access denied")
-}
-
-// TestAWSAPIErrorDoesNotLoop checks that an AWS API error with a new request ID
-// on each call does not write a new status each time. A new status starts a new
-// reconcile at once, with no backoff.
-func TestAWSAPIErrorDoesNotLoop(t *testing.T) {
-	ns := newNamespace(t)
-	url := issuerURL(ns)
-	arn := awsiam.ProviderARN(accountID, url)
-	var n atomic.Int64
-	fake.setGetErr(arn, func() error {
-		return fmt.Errorf("operation error IAM: GetOpenIDConnectProvider, RequestID: req-%d, %w",
-			n.Add(1), &smithy.GenericAPIError{Code: "AccessDenied", Message: "not authorized"})
-	})
-	createCluster(t, ns, "a", url)
-
-	c := waitForCondition(t, ns, "a", metav1.ConditionFalse, v1alpha1.ReasonAWSError)
-	cond := meta.FindStatusCondition(c.Status.Conditions, v1alpha1.ConditionIAMOIDCProviderReady)
-	assert.Equal(t, "AccessDenied: not authorized", cond.Message)
-
-	// With the rate limiter, about 10 calls happen in 2 seconds. A status-write loop makes hundreds.
-	start := fake.getCallCount(arn)
-	time.Sleep(2 * time.Second)
-	assert.Less(t, fake.getCallCount(arn)-start, 30)
+		err := k8sClient.Get(context.Background(), client.ObjectKeyFromObject(c), &ackiam.OpenIDConnectProvider{})
+		return err == nil || len(getCluster(t, c).Status.Conditions) > 0
+	}, quiet, tick)
 }

@@ -5,10 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
-	"time"
 
-	"github.com/aws/smithy-go"
+	ackiam "github.com/aws-controllers-k8s/iam-controller/apis/v1alpha1"
+	ackv1alpha1 "github.com/aws-controllers-k8s/runtime/apis/core/v1alpha1"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -20,38 +20,33 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/fergalhk-lab/apps/capi-bootstrapper/api/v1alpha1"
-	"github.com/fergalhk-lab/apps/capi-bootstrapper/internal/awsiam"
 )
 
 const (
-	// TagCluster is the IAM tag that marks a provider as owned by a Cluster object.
-	// Its value is "<namespace>/<name>".
+	// TagCluster is the IAM tag that the provider gets. Its value is "<namespace>/<name>" of the Cluster.
 	TagCluster = "capi-bootstrapper/cluster"
 
 	// ClientIDSTS is the client ID (audience) that the provider must accept.
 	ClientIDSTS = "sts.amazonaws.com"
+
+	messageWaiting = "waiting for the ACK IAM controller to create the provider"
 )
 
-// OIDCProviders manages IAM OIDC providers. *awsiam.Client satisfies it.
-type OIDCProviders interface {
-	AccountID(ctx context.Context) (string, error)
-	Get(ctx context.Context, arn string) (*awsiam.Provider, error)
-	Create(ctx context.Context, issuerURL string, clientIDs []string, tags map[string]string) (string, error)
-	AddClientID(ctx context.Context, arn, clientID string) error
-	Delete(ctx context.Context, arn string) error
-}
+// errNotOwned means that an ACK object with the name of the Cluster exists, but the Cluster does not control it.
+var errNotOwned = errors.New("ACK OpenIDConnectProvider is not controlled by this Cluster")
 
-// ClusterReconciler creates and deletes the IAM OIDC provider of each Cluster.
+// ClusterReconciler creates an ACK OpenIDConnectProvider for each Cluster that
+// has an issuer URL. The ACK IAM controller creates the IAM OIDC provider from it.
+// Kubernetes garbage collection deletes the ACK object with the Cluster, and the
+// ACK IAM controller then deletes the IAM OIDC provider.
 type ClusterReconciler struct {
 	client.Client
-	Scheme         *runtime.Scheme
-	IAM            OIDCProviders
-	ResyncInterval time.Duration
+	Scheme *runtime.Scheme
 }
 
-// +kubebuilder:rbac:groups=cluster-api.fergal.website,resources=clusters,verbs=get;list;watch;update;patch
+// +kubebuilder:rbac:groups=cluster-api.fergal.website,resources=clusters,verbs=get;list;watch
 // +kubebuilder:rbac:groups=cluster-api.fergal.website,resources=clusters/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=cluster-api.fergal.website,resources=clusters/finalizers,verbs=update
+// +kubebuilder:rbac:groups=iam.services.k8s.aws,resources=openidconnectproviders,verbs=get;list;watch;create;update;patch
 
 func (r *ClusterReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	var c v1alpha1.Cluster
@@ -61,121 +56,86 @@ func (r *ClusterReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		}
 		return ctrl.Result{}, err
 	}
-
-	if !c.DeletionTimestamp.IsZero() {
-		return ctrl.Result{}, r.reconcileDelete(ctx, &c)
-	}
-
-	if c.Spec.OIDCIssuerURL == "" {
+	if !c.DeletionTimestamp.IsZero() || c.Spec.OIDCIssuerURL == "" {
 		return ctrl.Result{}, nil
 	}
 
-	if controllerutil.AddFinalizer(&c, v1alpha1.FinalizerIAMOIDCProvider) {
-		if err := r.Update(ctx, &c); err != nil {
-			return ctrl.Result{}, fmt.Errorf("add finalizer: %w", err)
-		}
-	}
-
-	return r.reconcileProvider(ctx, &c)
-}
-
-func (r *ClusterReconciler) reconcileProvider(ctx context.Context, c *v1alpha1.Cluster) (ctrl.Result, error) {
 	before := c.Status.DeepCopy()
-	url := c.Spec.OIDCIssuerURL
-
-	accountID, err := r.IAM.AccountID(ctx)
-	if err != nil {
-		return ctrl.Result{}, r.setAWSError(ctx, c, before, err)
-	}
-	arn := awsiam.ProviderARN(accountID, url)
-
-	p, err := r.IAM.Get(ctx, arn)
+	p := &ackiam.OpenIDConnectProvider{ObjectMeta: metav1.ObjectMeta{Namespace: c.Namespace, Name: c.Name}}
+	op, err := controllerutil.CreateOrUpdate(ctx, r.Client, p, func() error { return r.mutateProvider(&c, p) })
 	switch {
-	case errors.Is(err, awsiam.ErrNotFound):
-		arn, err = r.IAM.Create(ctx, url, []string{ClientIDSTS}, map[string]string{TagCluster: ownerValue(c)})
-		if err != nil {
-			return ctrl.Result{}, r.setAWSError(ctx, c, before, err)
-		}
-		log.FromContext(ctx).Info("created IAM OIDC provider", "arn", arn)
-	case err != nil:
-		return ctrl.Result{}, r.setAWSError(ctx, c, before, err)
-	case p.Tags[TagCluster] != ownerValue(c):
+	case errors.Is(err, errNotOwned):
 		c.Status.AWS = nil
-		r.setCondition(c, metav1.ConditionFalse, v1alpha1.ReasonProviderNotOwned,
-			fmt.Sprintf("IAM OIDC provider %s exists, but it does not have the tag %s=%s", arn, TagCluster, ownerValue(c)))
-		if err := r.writeStatus(ctx, c, before); err != nil {
-			return ctrl.Result{}, err
-		}
-		return ctrl.Result{RequeueAfter: r.ResyncInterval}, nil
-	case !slices.Contains(p.ClientIDs, ClientIDSTS):
-		if err := r.IAM.AddClientID(ctx, arn, ClientIDSTS); err != nil {
-			return ctrl.Result{}, r.setAWSError(ctx, c, before, err)
-		}
-		log.FromContext(ctx).Info("added client ID to IAM OIDC provider", "arn", arn, "clientID", ClientIDSTS)
+		r.setCondition(&c, metav1.ConditionFalse, v1alpha1.ReasonProviderNotOwned,
+			fmt.Sprintf("the ACK OpenIDConnectProvider %s/%s exists, but this Cluster does not control it", p.Namespace, p.Name))
+		return ctrl.Result{}, r.writeStatus(ctx, &c, before)
+	case err != nil:
+		return ctrl.Result{}, fmt.Errorf("create or update ACK OpenIDConnectProvider: %w", err)
+	}
+	if op != controllerutil.OperationResultNone {
+		log.FromContext(ctx).Info("wrote ACK OpenIDConnectProvider", "operation", op)
 	}
 
-	c.Status.AWS = &v1alpha1.AWSStatus{OIDCProviderARN: arn}
-	r.setCondition(c, metav1.ConditionTrue, v1alpha1.ReasonCreated, "")
-	if err := r.writeStatus(ctx, c, before); err != nil {
-		return ctrl.Result{}, err
+	if arn, ok := providerARN(p); ok {
+		c.Status.AWS = &v1alpha1.AWSStatus{OIDCProviderARN: arn}
+		r.setCondition(&c, metav1.ConditionTrue, v1alpha1.ReasonCreated, "")
+	} else {
+		c.Status.AWS = nil
+		r.setCondition(&c, metav1.ConditionFalse, v1alpha1.ReasonProviderNotReady, notReadyMessage(p))
 	}
-	return ctrl.Result{RequeueAfter: r.ResyncInterval}, nil
+	return ctrl.Result{}, r.writeStatus(ctx, &c, before)
 }
 
-// reconcileDelete deletes the provider if this object owns it, then removes the finalizer.
-// It computes the ARN from spec, because status can be empty while an owned provider exists.
-func (r *ClusterReconciler) reconcileDelete(ctx context.Context, c *v1alpha1.Cluster) error {
-	if !controllerutil.ContainsFinalizer(c, v1alpha1.FinalizerIAMOIDCProvider) {
-		return nil
+// mutateProvider sets the fields of the ACK object that the Cluster controls.
+// It sets the URL only on a new object, because the ACK CRD makes it immutable.
+// It never sets the thumbprints, because the ACK IAM controller fills them in.
+func (r *ClusterReconciler) mutateProvider(c *v1alpha1.Cluster, p *ackiam.OpenIDConnectProvider) error {
+	if !p.CreationTimestamp.IsZero() && !metav1.IsControlledBy(p, c) {
+		return errNotOwned
 	}
+	if p.Spec.URL == nil {
+		url := c.Spec.OIDCIssuerURL
+		p.Spec.URL = &url
+	}
+	clientID, key, value := ClientIDSTS, TagCluster, c.Namespace+"/"+c.Name
+	p.Spec.ClientIDs = []*string{&clientID}
+	p.Spec.Tags = []*ackiam.Tag{{Key: &key, Value: &value}}
+	return controllerutil.SetControllerReference(c, p, r.Scheme)
+}
 
-	if c.Spec.OIDCIssuerURL != "" {
-		accountID, err := r.IAM.AccountID(ctx)
-		if err != nil {
-			return err
-		}
-		arn := awsiam.ProviderARN(accountID, c.Spec.OIDCIssuerURL)
-		p, err := r.IAM.Get(ctx, arn)
-		switch {
-		case errors.Is(err, awsiam.ErrNotFound):
-		case err != nil:
-			return err
-		case p.Tags[TagCluster] != ownerValue(c):
-			log.FromContext(ctx).Info("IAM OIDC provider is not owned by this object, not deleting it", "arn", arn)
-		default:
-			if err := r.IAM.Delete(ctx, arn); err != nil {
-				return err
-			}
-			log.FromContext(ctx).Info("deleted IAM OIDC provider", "arn", arn)
+// providerARN returns the ARN when the ACK IAM controller reports the object as synced.
+func providerARN(p *ackiam.OpenIDConnectProvider) (string, bool) {
+	synced := ackCondition(p, ackv1alpha1.ConditionTypeResourceSynced)
+	if synced == nil || synced.Status != corev1.ConditionTrue {
+		return "", false
+	}
+	md := p.Status.ACKResourceMetadata
+	if md == nil || md.ARN == nil || *md.ARN == "" {
+		return "", false
+	}
+	return string(*md.ARN), true
+}
+
+// notReadyMessage returns the message of the ACK condition that explains why the provider is not ready.
+func notReadyMessage(p *ackiam.OpenIDConnectProvider) string {
+	for _, typ := range []ackv1alpha1.ConditionType{ackv1alpha1.ConditionTypeTerminal, ackv1alpha1.ConditionTypeRecoverable} {
+		if cond := ackCondition(p, typ); cond != nil && cond.Status == corev1.ConditionTrue && cond.Message != nil && *cond.Message != "" {
+			return *cond.Message
 		}
 	}
+	if cond := ackCondition(p, ackv1alpha1.ConditionTypeResourceSynced); cond != nil && cond.Message != nil && *cond.Message != "" {
+		return *cond.Message
+	}
+	return messageWaiting
+}
 
-	controllerutil.RemoveFinalizer(c, v1alpha1.FinalizerIAMOIDCProvider)
-	if err := r.Update(ctx, c); err != nil {
-		return fmt.Errorf("remove finalizer: %w", err)
+func ackCondition(p *ackiam.OpenIDConnectProvider, typ ackv1alpha1.ConditionType) *ackv1alpha1.Condition {
+	for _, cond := range p.Status.Conditions {
+		if cond != nil && cond.Type == typ {
+			return cond
+		}
 	}
 	return nil
-}
-
-// setAWSError records err in the condition and returns it, so that controller-runtime retries.
-func (r *ClusterReconciler) setAWSError(ctx context.Context, c *v1alpha1.Cluster, before *v1alpha1.ClusterStatus, err error) error {
-	r.setCondition(c, metav1.ConditionFalse, v1alpha1.ReasonAWSError, conditionMessage(err))
-	if serr := r.writeStatus(ctx, c, before); serr != nil {
-		return errors.Join(err, serr)
-	}
-	return err
-}
-
-// conditionMessage returns a message for err that is the same on each retry.
-// The full SDK error text has a new request ID on each call. A new message
-// writes a new status, and the status event starts a reconcile at once with no
-// backoff.
-func conditionMessage(err error) string {
-	var apiErr smithy.APIError
-	if errors.As(err, &apiErr) {
-		return apiErr.ErrorCode() + ": " + apiErr.ErrorMessage()
-	}
-	return err.Error()
 }
 
 func (r *ClusterReconciler) setCondition(c *v1alpha1.Cluster, status metav1.ConditionStatus, reason, message string) {
@@ -201,14 +161,13 @@ func (r *ClusterReconciler) writeStatus(ctx context.Context, c *v1alpha1.Cluster
 	return nil
 }
 
-func ownerValue(c *v1alpha1.Cluster) string {
-	return c.Namespace + "/" + c.Name
-}
-
-// SetupWithManager registers the controller with the manager.
+// SetupWithManager registers the controller with the manager. A change to an
+// owned ACK object, such as a status update from the ACK IAM controller, starts
+// a reconcile of its Cluster.
 func (r *ClusterReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&v1alpha1.Cluster{}).
+		Owns(&ackiam.OpenIDConnectProvider{}).
 		Named("bootstrap-cluster").
 		Complete(r)
 }

@@ -11,15 +11,7 @@ rules:
   verbs:
   - get
   - list
-  - patch
-  - update
   - watch
-- apiGroups:
-  - cluster-api.fergal.website
-  resources:
-  - clusters/finalizers
-  verbs:
-  - update
 - apiGroups:
   - cluster-api.fergal.website
   resources:
@@ -28,3 +20,14 @@ rules:
   - get
   - patch
   - update
+- apiGroups:
+  - iam.services.k8s.aws
+  resources:
+  - openidconnectproviders
+  verbs:
+  - create
+  - get
+  - list
+  - patch
+  - update
+  - watch

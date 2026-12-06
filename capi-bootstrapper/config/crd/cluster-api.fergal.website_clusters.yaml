@@ -94,7 +94,7 @@ spec:
                 properties:
                   oidcProviderARN:
                     description: OIDCProviderARN is the ARN of the IAM OIDC provider
-                      that the controller owns.
+                      that the ACK IAM controller created for this Cluster.
                     type: string
                 type: object
               conditions:

@@ -10,13 +10,10 @@ const (
 
 	// ReasonCreated: the provider exists and the controller owns it.
 	ReasonCreated = "Created"
-	// ReasonProviderNotOwned: a provider for the issuer exists, but the controller did not create it for this object.
+	// ReasonProviderNotOwned: an ACK OpenIDConnectProvider with the name of the Cluster exists, but the Cluster does not control it.
 	ReasonProviderNotOwned = "ProviderNotOwned"
-	// ReasonAWSError: an AWS call failed.
-	ReasonAWSError = "AWSError"
-
-	// FinalizerIAMOIDCProvider makes sure that the controller deletes the IAM OIDC provider before the object goes away.
-	FinalizerIAMOIDCProvider = "cluster-api.fergal.website/iam-oidc-provider"
+	// ReasonProviderNotReady: the ACK IAM controller did not create the provider yet, or it reports an error.
+	ReasonProviderNotReady = "ProviderNotReady"
 )
 
 // ClusterSpec is the desired state of a workload cluster's bootstrap steps.
@@ -70,7 +67,7 @@ type ClusterStatus struct {
 
 // AWSStatus holds the AWS state of a cluster.
 type AWSStatus struct {
-	// OIDCProviderARN is the ARN of the IAM OIDC provider that the controller owns.
+	// OIDCProviderARN is the ARN of the IAM OIDC provider that the ACK IAM controller created for this Cluster.
 	// +optional
 	OIDCProviderARN string `json:"oidcProviderARN,omitempty"`
 }
