@@ -17,20 +17,20 @@ const (
 )
 
 // ClusterSpec is the desired state of a workload cluster's bootstrap steps.
-// +kubebuilder:validation:XValidation:rule="!has(oldSelf.oidcIssuerURL) || (has(self.oidcIssuerURL) && self.oidcIssuerURL == oldSelf.oidcIssuerURL)",message="spec.oidcIssuerURL cannot be changed or removed once set"
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.oidcIssuerHostname) || (has(self.oidcIssuerHostname) && self.oidcIssuerHostname == oldSelf.oidcIssuerHostname)",message="spec.oidcIssuerHostname cannot be changed or removed once set"
 type ClusterSpec struct {
 	// ClusterRef refers to the CAPI Cluster in the same namespace.
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="spec.clusterRef is immutable"
 	ClusterRef ClusterReference `json:"clusterRef"`
 
-	// OIDCIssuerURL is the service-account issuer URL of the cluster. More than
-	// one bootstrap step uses it. For example, the controller creates an IAM OIDC
-	// provider for this URL. It must use https and must have no query, no
-	// fragment and no trailing slash.
+	// OIDCIssuerHostname is the hostname of the service-account issuer of the
+	// cluster. The issuer URL is https://<hostname>. More than one bootstrap
+	// step uses it. For example, the controller creates an IAM OIDC provider for
+	// the issuer URL. The controller also creates a DNS record for this hostname.
 	// +optional
-	// +kubebuilder:validation:Pattern=`^https://[^/?#]+(/[^?#]*[^/?#])?$`
-	// +kubebuilder:validation:MaxLength=255
-	OIDCIssuerURL string `json:"oidcIssuerURL,omitempty"`
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\.)+[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`
+	OIDCIssuerHostname string `json:"oidcIssuerHostname,omitempty"`
 }
 
 // ClusterReference refers to a CAPI Cluster in the same namespace.

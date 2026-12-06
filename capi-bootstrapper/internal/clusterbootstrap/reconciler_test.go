@@ -91,21 +91,21 @@ func newNamespace(t *testing.T) string {
 	return ns.Name
 }
 
-func issuerURL(ns string) string {
-	return "https://" + ns + "-issuer.example.com"
+func issuerHostname(ns string) string {
+	return ns + "-issuer.example.com"
 }
 
 func providerARN(ns string) string {
 	return "arn:aws:iam::123456789012:oidc-provider/" + ns + "-issuer.example.com"
 }
 
-func newCluster(t *testing.T, ns, url string) *v1alpha1.Cluster {
+func newCluster(t *testing.T, ns, hostname string) *v1alpha1.Cluster {
 	t.Helper()
 	c := &v1alpha1.Cluster{
 		ObjectMeta: metav1.ObjectMeta{Name: "prod-1", Namespace: ns},
 		Spec: v1alpha1.ClusterSpec{
-			ClusterRef:    v1alpha1.ClusterReference{APIVersion: "cluster.x-k8s.io/v1beta1", Kind: "Cluster", Name: "prod-1"},
-			OIDCIssuerURL: url,
+			ClusterRef:         v1alpha1.ClusterReference{APIVersion: "cluster.x-k8s.io/v1beta1", Kind: "Cluster", Name: "prod-1"},
+			OIDCIssuerHostname: hostname,
 		},
 	}
 	require.NoError(t, k8sClient.Create(context.Background(), c))
@@ -174,10 +174,10 @@ func waitForCondition(t *testing.T, c *v1alpha1.Cluster, status metav1.Condition
 
 func TestCreatesProvider(t *testing.T) {
 	ns := newNamespace(t)
-	c := newCluster(t, ns, issuerURL(ns))
+	c := newCluster(t, ns, issuerHostname(ns))
 
 	p := getProvider(t, c)
-	assert.Equal(t, issuerURL(ns), *p.Spec.URL)
+	assert.Equal(t, "https://"+issuerHostname(ns), *p.Spec.URL)
 	require.Len(t, p.Spec.ClientIDs, 1)
 	assert.Equal(t, clusterbootstrap.ClientIDSTS, *p.Spec.ClientIDs[0])
 	assert.Empty(t, p.Spec.Thumbprints)
@@ -197,7 +197,7 @@ func TestCreatesProvider(t *testing.T) {
 
 func TestReadyWhenSynced(t *testing.T) {
 	ns := newNamespace(t)
-	c := newCluster(t, ns, issuerURL(ns))
+	c := newCluster(t, ns, issuerHostname(ns))
 	getProvider(t, c)
 
 	setACKStatus(t, c, providerARN(ns), ackCondition(ackv1alpha1.ConditionTypeResourceSynced, corev1.ConditionTrue, ""))
@@ -210,7 +210,7 @@ func TestReadyWhenSynced(t *testing.T) {
 
 func TestSyncedWithoutARNNotReady(t *testing.T) {
 	ns := newNamespace(t)
-	c := newCluster(t, ns, issuerURL(ns))
+	c := newCluster(t, ns, issuerHostname(ns))
 	getProvider(t, c)
 
 	setACKStatus(t, c, "", ackCondition(ackv1alpha1.ConditionTypeResourceSynced, corev1.ConditionTrue, "synced"))
@@ -224,7 +224,7 @@ func TestSyncedWithoutARNNotReady(t *testing.T) {
 
 func TestTerminalConditionShown(t *testing.T) {
 	ns := newNamespace(t)
-	c := newCluster(t, ns, issuerURL(ns))
+	c := newCluster(t, ns, issuerHostname(ns))
 	getProvider(t, c)
 
 	setACKStatus(t, c, "",
@@ -236,7 +236,7 @@ func TestTerminalConditionShown(t *testing.T) {
 
 func TestReadyGoesFalse(t *testing.T) {
 	ns := newNamespace(t)
-	c := newCluster(t, ns, issuerURL(ns))
+	c := newCluster(t, ns, issuerHostname(ns))
 	getProvider(t, c)
 
 	setACKStatus(t, c, providerARN(ns), ackCondition(ackv1alpha1.ConditionTypeResourceSynced, corev1.ConditionTrue, ""))
@@ -251,14 +251,15 @@ func TestReadyGoesFalse(t *testing.T) {
 
 func TestRecoversWhenConflictRemoved(t *testing.T) {
 	ns := newNamespace(t)
-	url := issuerURL(ns)
+	hostname := issuerHostname(ns)
+	url := "https://" + hostname
 	existing := &ackiam.OpenIDConnectProvider{
 		ObjectMeta: metav1.ObjectMeta{Name: "prod-1", Namespace: ns},
 		Spec:       ackiam.OpenIDConnectProviderSpec{URL: &url},
 	}
 	require.NoError(t, k8sClient.Create(context.Background(), existing))
 
-	c := newCluster(t, ns, url)
+	c := newCluster(t, ns, hostname)
 	waitForCondition(t, c, metav1.ConditionFalse, v1alpha1.ReasonProviderNotOwned, "")
 
 	require.NoError(t, k8sClient.Delete(context.Background(), existing))
@@ -272,7 +273,8 @@ func TestRecoversWhenConflictRemoved(t *testing.T) {
 
 func TestNotOwned(t *testing.T) {
 	ns := newNamespace(t)
-	url := issuerURL(ns)
+	hostname := issuerHostname(ns)
+	url := "https://" + hostname
 	other := "other"
 	existing := &ackiam.OpenIDConnectProvider{
 		ObjectMeta: metav1.ObjectMeta{Name: "prod-1", Namespace: ns},
@@ -280,7 +282,7 @@ func TestNotOwned(t *testing.T) {
 	}
 	require.NoError(t, k8sClient.Create(context.Background(), existing))
 
-	c := newCluster(t, ns, url)
+	c := newCluster(t, ns, hostname)
 
 	got := waitForCondition(t, c, metav1.ConditionFalse, v1alpha1.ReasonProviderNotOwned, "")
 	assert.Nil(t, got.Status.AWS)
@@ -294,7 +296,7 @@ func TestNotOwned(t *testing.T) {
 
 func TestRestoresDriftedSpec(t *testing.T) {
 	ns := newNamespace(t)
-	c := newCluster(t, ns, issuerURL(ns))
+	c := newCluster(t, ns, issuerHostname(ns))
 	p := getProvider(t, c)
 
 	other, key, value := "other", "team", "x"
@@ -315,7 +317,7 @@ func TestRestoresDriftedSpec(t *testing.T) {
 
 func TestKeepsLateInitializedThumbprints(t *testing.T) {
 	ns := newNamespace(t)
-	c := newCluster(t, ns, issuerURL(ns))
+	c := newCluster(t, ns, issuerHostname(ns))
 	p := getProvider(t, c)
 
 	thumbprint := "9e99a48a9960b14926bb7f3b02e22da2b0ab7280"
@@ -336,7 +338,7 @@ func TestKeepsLateInitializedThumbprints(t *testing.T) {
 	}, quiet, tick)
 }
 
-func TestNoIssuerURL(t *testing.T) {
+func TestNoIssuerHostname(t *testing.T) {
 	ns := newNamespace(t)
 	c := newCluster(t, ns, "")
 

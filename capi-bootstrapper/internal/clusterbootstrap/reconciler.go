@@ -58,7 +58,7 @@ func (r *ClusterReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		}
 		return ctrl.Result{}, err
 	}
-	if !c.DeletionTimestamp.IsZero() || c.Spec.OIDCIssuerURL == "" {
+	if !c.DeletionTimestamp.IsZero() || c.Spec.OIDCIssuerHostname == "" {
 		return ctrl.Result{}, nil
 	}
 
@@ -102,7 +102,7 @@ func (r *ClusterReconciler) mutateProvider(c *v1alpha1.Cluster, p *ackiam.OpenID
 		return errNotOwned
 	}
 	if p.Spec.URL == nil {
-		url := c.Spec.OIDCIssuerURL
+		url := "https://" + c.Spec.OIDCIssuerHostname
 		p.Spec.URL = &url
 	}
 	clientID, key, value := ClientIDSTS, TagCluster, c.Namespace+"/"+c.Name
