@@ -55,7 +55,7 @@ func validCluster(name string) *v1alpha1.Cluster {
 				Kind:       "Cluster",
 				Name:       "prod-1",
 			},
-			OIDCIssuerURL: "https://prod-1-issuer.example.com",
+			OIDCIssuerHostname: "prod-1-issuer.example.com",
 		},
 	}
 }
@@ -64,22 +64,25 @@ func TestValidClusterIsAccepted(t *testing.T) {
 	ctx := context.Background()
 	require.NoError(t, k8sClient.Create(ctx, validCluster("valid-host")))
 
-	withPath := validCluster("valid-path")
-	withPath.Spec.OIDCIssuerURL = "https://issuer.example.com/clusters/prod-1"
-	require.NoError(t, k8sClient.Create(ctx, withPath))
+	multiLabel := validCluster("valid-multi-label")
+	multiLabel.Spec.OIDCIssuerHostname = "a.b-c.issuer.example.com"
+	require.NoError(t, k8sClient.Create(ctx, multiLabel))
 }
 
-func TestIssuerURLRejected(t *testing.T) {
+func TestIssuerHostnameRejected(t *testing.T) {
 	cases := map[string]string{
-		"http":           "http://issuer.example.com",
-		"trailing-slash": "https://issuer.example.com/",
-		"query":          "https://issuer.example.com?a=b",
-		"fragment":       "https://issuer.example.com#x",
+		"scheme":       "https://issuer.example.com",
+		"path":         "issuer.example.com/x",
+		"port":         "issuer.example.com:443",
+		"uppercase":    "Issuer.example.com",
+		"trailing-dot": "issuer.example.com.",
+		"single-label": "issuer",
+		"leading-dash": "-issuer.example.com",
 	}
-	for name, url := range cases {
+	for name, hostname := range cases {
 		t.Run(name, func(t *testing.T) {
-			c := validCluster("bad-url-" + name)
-			c.Spec.OIDCIssuerURL = url
+			c := validCluster("bad-hostname-" + name)
+			c.Spec.OIDCIssuerHostname = hostname
 			require.Error(t, k8sClient.Create(context.Background(), c))
 		})
 	}
@@ -99,31 +102,31 @@ func TestClusterRefRejected(t *testing.T) {
 	}
 }
 
-func TestIssuerURLIsImmutable(t *testing.T) {
+func TestIssuerHostnameIsImmutable(t *testing.T) {
 	ctx := context.Background()
-	c := validCluster("url-immutable")
+	c := validCluster("hostname-immutable")
 	require.NoError(t, k8sClient.Create(ctx, c))
 
 	changed := c.DeepCopy()
-	changed.Spec.OIDCIssuerURL = "https://other-issuer.example.com"
+	changed.Spec.OIDCIssuerHostname = "other-issuer.example.com"
 	err := k8sClient.Update(ctx, changed)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "spec.oidcIssuerURL cannot be changed or removed once set")
+	assert.Contains(t, err.Error(), "spec.oidcIssuerHostname cannot be changed or removed once set")
 
 	removed := c.DeepCopy()
-	removed.Spec.OIDCIssuerURL = ""
+	removed.Spec.OIDCIssuerHostname = ""
 	err = k8sClient.Update(ctx, removed)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "spec.oidcIssuerURL cannot be changed or removed once set")
+	assert.Contains(t, err.Error(), "spec.oidcIssuerHostname cannot be changed or removed once set")
 }
 
-func TestIssuerURLCanBeAddedLater(t *testing.T) {
+func TestIssuerHostnameCanBeAddedLater(t *testing.T) {
 	ctx := context.Background()
-	c := validCluster("url-added-later")
-	c.Spec.OIDCIssuerURL = ""
+	c := validCluster("hostname-added-later")
+	c.Spec.OIDCIssuerHostname = ""
 	require.NoError(t, k8sClient.Create(ctx, c))
 
-	c.Spec.OIDCIssuerURL = "https://later-issuer.example.com"
+	c.Spec.OIDCIssuerHostname = "later-issuer.example.com"
 	require.NoError(t, k8sClient.Update(ctx, c))
 }
 
