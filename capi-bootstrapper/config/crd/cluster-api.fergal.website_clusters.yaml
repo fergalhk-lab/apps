@@ -44,20 +44,6 @@ spec:
             description: ClusterSpec is the desired state of a workload cluster's
               bootstrap steps.
             properties:
-              aws:
-                description: AWS holds the AWS settings of the cluster.
-                properties:
-                  oidcIssuerURL:
-                    description: |-
-                      OIDCIssuerURL is the service-account issuer URL of the cluster. The controller
-                      creates an IAM OIDC provider for this URL. It must use https and must have
-                      no query, no fragment and no trailing slash.
-                    maxLength: 255
-                    pattern: ^https://[^/?#]+(/[^?#]*[^/?#])?$
-                    type: string
-                required:
-                - oidcIssuerURL
-                type: object
               clusterRef:
                 description: ClusterRef refers to the CAPI Cluster in the same namespace.
                 properties:
@@ -83,12 +69,22 @@ spec:
                 x-kubernetes-validations:
                 - message: spec.clusterRef is immutable
                   rule: self == oldSelf
+              oidcIssuerURL:
+                description: |-
+                  OIDCIssuerURL is the service-account issuer URL of the cluster. More than
+                  one bootstrap step uses it. For example, the controller creates an IAM OIDC
+                  provider for this URL. It must use https and must have no query, no
+                  fragment and no trailing slash.
+                maxLength: 255
+                pattern: ^https://[^/?#]+(/[^?#]*[^/?#])?$
+                type: string
             required:
             - clusterRef
             type: object
             x-kubernetes-validations:
-            - message: spec.aws cannot be changed or removed once set
-              rule: '!has(oldSelf.aws) || (has(self.aws) && self.aws == oldSelf.aws)'
+            - message: spec.oidcIssuerURL cannot be changed or removed once set
+              rule: '!has(oldSelf.oidcIssuerURL) || (has(self.oidcIssuerURL) && self.oidcIssuerURL
+                == oldSelf.oidcIssuerURL)'
           status:
             description: ClusterStatus is the observed state of a workload cluster's
               bootstrap steps.

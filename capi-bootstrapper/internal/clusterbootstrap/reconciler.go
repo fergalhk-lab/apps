@@ -66,7 +66,7 @@ func (r *ClusterReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		return ctrl.Result{}, r.reconcileDelete(ctx, &c)
 	}
 
-	if c.Spec.AWS == nil {
+	if c.Spec.OIDCIssuerURL == "" {
 		return ctrl.Result{}, nil
 	}
 
@@ -81,7 +81,7 @@ func (r *ClusterReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 
 func (r *ClusterReconciler) reconcileProvider(ctx context.Context, c *v1alpha1.Cluster) (ctrl.Result, error) {
 	before := c.Status.DeepCopy()
-	url := c.Spec.AWS.OIDCIssuerURL
+	url := c.Spec.OIDCIssuerURL
 
 	accountID, err := r.IAM.AccountID(ctx)
 	if err != nil {
@@ -129,12 +129,12 @@ func (r *ClusterReconciler) reconcileDelete(ctx context.Context, c *v1alpha1.Clu
 		return nil
 	}
 
-	if c.Spec.AWS != nil {
+	if c.Spec.OIDCIssuerURL != "" {
 		accountID, err := r.IAM.AccountID(ctx)
 		if err != nil {
 			return err
 		}
-		arn := awsiam.ProviderARN(accountID, c.Spec.AWS.OIDCIssuerURL)
+		arn := awsiam.ProviderARN(accountID, c.Spec.OIDCIssuerURL)
 		p, err := r.IAM.Get(ctx, arn)
 		switch {
 		case errors.Is(err, awsiam.ErrNotFound):

@@ -20,15 +20,20 @@ const (
 )
 
 // ClusterSpec is the desired state of a workload cluster's bootstrap steps.
-// +kubebuilder:validation:XValidation:rule="!has(oldSelf.aws) || (has(self.aws) && self.aws == oldSelf.aws)",message="spec.aws cannot be changed or removed once set"
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.oidcIssuerURL) || (has(self.oidcIssuerURL) && self.oidcIssuerURL == oldSelf.oidcIssuerURL)",message="spec.oidcIssuerURL cannot be changed or removed once set"
 type ClusterSpec struct {
 	// ClusterRef refers to the CAPI Cluster in the same namespace.
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="spec.clusterRef is immutable"
 	ClusterRef ClusterReference `json:"clusterRef"`
 
-	// AWS holds the AWS settings of the cluster.
+	// OIDCIssuerURL is the service-account issuer URL of the cluster. More than
+	// one bootstrap step uses it. For example, the controller creates an IAM OIDC
+	// provider for this URL. It must use https and must have no query, no
+	// fragment and no trailing slash.
 	// +optional
-	AWS *AWSSpec `json:"aws,omitempty"`
+	// +kubebuilder:validation:Pattern=`^https://[^/?#]+(/[^?#]*[^/?#])?$`
+	// +kubebuilder:validation:MaxLength=255
+	OIDCIssuerURL string `json:"oidcIssuerURL,omitempty"`
 }
 
 // ClusterReference refers to a CAPI Cluster in the same namespace.
@@ -44,16 +49,6 @@ type ClusterReference struct {
 	// Name of the referenced Cluster.
 	// +kubebuilder:validation:MinLength=1
 	Name string `json:"name"`
-}
-
-// AWSSpec holds the AWS settings of a cluster.
-type AWSSpec struct {
-	// OIDCIssuerURL is the service-account issuer URL of the cluster. The controller
-	// creates an IAM OIDC provider for this URL. It must use https and must have
-	// no query, no fragment and no trailing slash.
-	// +kubebuilder:validation:Pattern=`^https://[^/?#]+(/[^?#]*[^/?#])?$`
-	// +kubebuilder:validation:MaxLength=255
-	OIDCIssuerURL string `json:"oidcIssuerURL"`
 }
 
 // ClusterStatus is the observed state of a workload cluster's bootstrap steps.

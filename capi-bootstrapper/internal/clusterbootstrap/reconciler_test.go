@@ -207,7 +207,7 @@ func createCluster(t *testing.T, ns, name, url string) *v1alpha1.Cluster {
 		},
 	}
 	if url != "" {
-		c.Spec.AWS = &v1alpha1.AWSSpec{OIDCIssuerURL: url}
+		c.Spec.OIDCIssuerURL = url
 	}
 	require.NoError(t, k8sClient.Create(context.Background(), c))
 	return c
@@ -356,7 +356,7 @@ func TestDeleteWithEmptyStatus(t *testing.T) {
 	assert.Nil(t, fake.provider(arn))
 }
 
-func TestNoAWSSpec(t *testing.T) {
+func TestNoIssuerURL(t *testing.T) {
 	ns := newNamespace(t)
 	createCluster(t, ns, "a", "")
 
@@ -368,7 +368,7 @@ func TestNoAWSSpec(t *testing.T) {
 
 	url := issuerURL(ns)
 	c := getCluster(t, ns, "a")
-	c.Spec.AWS = &v1alpha1.AWSSpec{OIDCIssuerURL: url}
+	c.Spec.OIDCIssuerURL = url
 	require.NoError(t, k8sClient.Update(context.Background(), c))
 
 	waitForCondition(t, ns, "a", metav1.ConditionTrue, v1alpha1.ReasonCreated)

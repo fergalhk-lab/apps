@@ -55,7 +55,7 @@ func validCluster(name string) *v1alpha1.Cluster {
 				Kind:       "Cluster",
 				Name:       "prod-1",
 			},
-			AWS: &v1alpha1.AWSSpec{OIDCIssuerURL: "https://prod-1-issuer.example.com"},
+			OIDCIssuerURL: "https://prod-1-issuer.example.com",
 		},
 	}
 }
@@ -65,7 +65,7 @@ func TestValidClusterIsAccepted(t *testing.T) {
 	require.NoError(t, k8sClient.Create(ctx, validCluster("valid-host")))
 
 	withPath := validCluster("valid-path")
-	withPath.Spec.AWS.OIDCIssuerURL = "https://issuer.example.com/clusters/prod-1"
+	withPath.Spec.OIDCIssuerURL = "https://issuer.example.com/clusters/prod-1"
 	require.NoError(t, k8sClient.Create(ctx, withPath))
 }
 
@@ -79,7 +79,7 @@ func TestIssuerURLRejected(t *testing.T) {
 	for name, url := range cases {
 		t.Run(name, func(t *testing.T) {
 			c := validCluster("bad-url-" + name)
-			c.Spec.AWS.OIDCIssuerURL = url
+			c.Spec.OIDCIssuerURL = url
 			require.Error(t, k8sClient.Create(context.Background(), c))
 		})
 	}
@@ -99,31 +99,31 @@ func TestClusterRefRejected(t *testing.T) {
 	}
 }
 
-func TestAWSIsImmutable(t *testing.T) {
+func TestIssuerURLIsImmutable(t *testing.T) {
 	ctx := context.Background()
-	c := validCluster("aws-immutable")
+	c := validCluster("url-immutable")
 	require.NoError(t, k8sClient.Create(ctx, c))
 
 	changed := c.DeepCopy()
-	changed.Spec.AWS.OIDCIssuerURL = "https://other-issuer.example.com"
+	changed.Spec.OIDCIssuerURL = "https://other-issuer.example.com"
 	err := k8sClient.Update(ctx, changed)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "spec.aws cannot be changed or removed once set")
+	assert.Contains(t, err.Error(), "spec.oidcIssuerURL cannot be changed or removed once set")
 
 	removed := c.DeepCopy()
-	removed.Spec.AWS = nil
+	removed.Spec.OIDCIssuerURL = ""
 	err = k8sClient.Update(ctx, removed)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "spec.aws cannot be changed or removed once set")
+	assert.Contains(t, err.Error(), "spec.oidcIssuerURL cannot be changed or removed once set")
 }
 
-func TestAWSCanBeAddedLater(t *testing.T) {
+func TestIssuerURLCanBeAddedLater(t *testing.T) {
 	ctx := context.Background()
-	c := validCluster("aws-added-later")
-	c.Spec.AWS = nil
+	c := validCluster("url-added-later")
+	c.Spec.OIDCIssuerURL = ""
 	require.NoError(t, k8sClient.Create(ctx, c))
 
-	c.Spec.AWS = &v1alpha1.AWSSpec{OIDCIssuerURL: "https://later-issuer.example.com"}
+	c.Spec.OIDCIssuerURL = "https://later-issuer.example.com"
 	require.NoError(t, k8sClient.Update(ctx, c))
 }
 
