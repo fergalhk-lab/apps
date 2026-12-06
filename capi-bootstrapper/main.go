@@ -4,6 +4,7 @@ import (
 	"flag"
 	"log"
 
+	ackiam "github.com/aws-controllers-k8s/iam-controller/apis/v1alpha1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -12,6 +13,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
+	"github.com/fergalhk-lab/apps/capi-bootstrapper/api/v1alpha1"
+	"github.com/fergalhk-lab/apps/capi-bootstrapper/internal/clusterbootstrap"
 	"github.com/fergalhk-lab/apps/capi-bootstrapper/internal/controller"
 )
 
@@ -19,6 +22,8 @@ var scheme = runtime.NewScheme()
 
 func init() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
+	utilruntime.Must(v1alpha1.AddToScheme(scheme))
+	utilruntime.Must(ackiam.AddToScheme(scheme))
 }
 
 func main() {
@@ -43,6 +48,13 @@ func main() {
 		ArgoCDNamespace: argoCDNamespace,
 	}).SetupWithManager(mgr); err != nil {
 		log.Fatalf("setup controller: %v", err)
+	}
+
+	if err := (&clusterbootstrap.ClusterReconciler{
+		Client: mgr.GetClient(),
+		Scheme: mgr.GetScheme(),
+	}).SetupWithManager(mgr); err != nil {
+		log.Fatalf("setup cluster controller: %v", err)
 	}
 
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
