@@ -72,7 +72,7 @@ func (r *Runner) RunGroup(ctx context.Context, g Group) error {
 	var err error
 	for attempt := 1; attempt <= attempts; attempt++ {
 		err = r.attempt(ctx, g)
-		if !errors.Is(err, gitcli.ErrRejected) {
+		if !errors.Is(err, gitcli.ErrRejected) || g.Strategy != config.DirectPush {
 			if err != nil {
 				return fmt.Errorf("%s: %w", name, err)
 			}
