@@ -20,4 +20,11 @@ Do the steps in this order.
 4. Run `link-google -username <u> -email <e>` for each existing user.
 5. Ask each user to sign in with Google.
 
+Make the backup before you deploy.
+After the first write, the old version cannot sign in any user.
+To roll back, you need the backup.
+
+`link-google` needs these environment variables: `S3_BUCKET`, `JWT_SECRET` and the AWS credentials.
+The command does not use `JWT_SECRET`, but the configuration requires it.
+
 Do not run `link-google` before the deploy.

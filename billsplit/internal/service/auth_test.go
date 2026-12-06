@@ -320,3 +320,22 @@ func TestLinkGoogleEmail_RelinkBeforeFirstSignIn(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "alice", sess.Claims.Username)
 }
+
+func TestLinkGoogleEmail_TrimsEmail(t *testing.T) {
+	auth, _, fake, st := newGoogleAuth(t)
+	ctx := context.Background()
+	seedLegacyUsers(t, st, "alice")
+	require.NoError(t, auth.LinkGoogleEmail(ctx, "alice", "  Alice@Example.com "))
+	fake.Set("t", service.GoogleIdentity{Sub: "s1", Email: "alice@example.com", EmailVerified: true})
+
+	sess, err := auth.LoginWithGoogle(ctx, "t")
+	require.NoError(t, err)
+	assert.Equal(t, "alice", sess.Claims.Username)
+}
+
+func TestLinkGoogleEmail_BlankEmail(t *testing.T) {
+	auth, _, _, st := newGoogleAuth(t)
+	seedLegacyUsers(t, st, "alice")
+	err := auth.LinkGoogleEmail(context.Background(), "alice", "  ")
+	require.ErrorIs(t, err, service.ErrInvalidEmail)
+}

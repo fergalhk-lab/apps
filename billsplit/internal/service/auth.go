@@ -28,6 +28,7 @@ var (
 	ErrUserNotFound       = errors.New("user not found")
 	ErrAlreadyLinked      = errors.New("user is already linked to a google account")
 	ErrEmailTaken         = errors.New("email already linked to another user")
+	ErrInvalidEmail       = errors.New("invalid email")
 )
 
 type Claims struct {
@@ -282,6 +283,10 @@ func (a *AuthService) RegisterWithGoogle(ctx context.Context, idToken, username,
 // LinkGoogleEmail records the Google email an existing user will sign in with.
 // The subject is stored on their first Google sign-in.
 func (a *AuthService) LinkGoogleEmail(ctx context.Context, username, email string) error {
+	email = strings.TrimSpace(email)
+	if email == "" {
+		return ErrInvalidEmail
+	}
 	return withRetry(ctx, a.store, usersKey, a.logger, func(data []byte) ([]byte, error) {
 		ud, err := a.unmarshalOrEmpty(data)
 		if err != nil {

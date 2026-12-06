@@ -38,8 +38,8 @@ export default function AppShell() {
   async function handleLogout() {
     try {
       await api.logout()
-      disableGoogleAutoSelect()
     } finally {
+      disableGoogleAutoSelect()
       navigate('/login')
     }
   }

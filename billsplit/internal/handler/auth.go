@@ -45,6 +45,7 @@ func googleLoginHandler(auth *service.AuthService, logger *zap.Logger, secureCoo
 		if err != nil {
 			switch {
 			case errors.Is(err, service.ErrInvalidToken):
+				logger.Warn("google token rejected", zap.Error(err))
 				writeError(w, http.StatusUnauthorized, "invalid google token")
 			case errors.Is(err, service.ErrNotRegistered):
 				writeError(w, http.StatusForbidden, "account not registered")
@@ -73,6 +74,7 @@ func authRegisterHandler(auth *service.AuthService, logger *zap.Logger, secureCo
 		if err != nil {
 			switch {
 			case errors.Is(err, service.ErrInvalidToken):
+				logger.Warn("google token rejected", zap.Error(err))
 				writeError(w, http.StatusUnauthorized, "invalid google token")
 			case errors.Is(err, service.ErrInvalidInvite), errors.Is(err, service.ErrInvalidUsername):
 				writeError(w, http.StatusBadRequest, err.Error())
