@@ -37,9 +37,11 @@ const (
 // errNotOwned means that an ACK object with the name of the Cluster exists, but the Cluster does not control it.
 var errNotOwned = errors.New("ACK OpenIDConnectProvider is not controlled by this Cluster")
 
-// ClusterReconciler creates an ACK OpenIDConnectProvider for each Cluster that
-// has an issuer URL. The ACK IAM controller creates the IAM OIDC provider from it.
-// Kubernetes garbage collection deletes the ACK object with the Cluster, and the
+// ClusterReconciler creates an ACK OpenIDConnectProvider and an external-dns
+// DNSEndpoint for each Cluster that has an issuer hostname. The ACK IAM
+// controller creates the IAM OIDC provider from the ACK object. The DNSEndpoint
+// points the issuer hostname at the control plane of the CAPI Cluster.
+// Kubernetes garbage collection deletes both objects with the Cluster, and the
 // ACK IAM controller then deletes the IAM OIDC provider.
 type ClusterReconciler struct {
 	client.Client
@@ -49,6 +51,8 @@ type ClusterReconciler struct {
 // +kubebuilder:rbac:groups=cluster-api.fergal.website,resources=clusters,verbs=get;list;watch
 // +kubebuilder:rbac:groups=cluster-api.fergal.website,resources=clusters/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=iam.services.k8s.aws,resources=openidconnectproviders,verbs=get;list;watch;create;update;patch
+// +kubebuilder:rbac:groups=externaldns.k8s.io,resources=dnsendpoints,verbs=get;list;watch;create;update;patch
+// +kubebuilder:rbac:groups=cluster.x-k8s.io,resources=clusters,verbs=get;list;watch
 
 func (r *ClusterReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	var c v1alpha1.Cluster
@@ -63,16 +67,23 @@ func (r *ClusterReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	}
 
 	before := c.Status.DeepCopy()
+	err := errors.Join(r.reconcileProvider(ctx, &c), r.reconcileDNSEndpoint(ctx, &c))
+	return ctrl.Result{}, errors.Join(err, r.writeStatus(ctx, &c, before))
+}
+
+// reconcileProvider creates or updates the ACK OpenIDConnectProvider. It sets
+// the IAM condition and status.aws on c. It does not write the status.
+func (r *ClusterReconciler) reconcileProvider(ctx context.Context, c *v1alpha1.Cluster) error {
 	p := &ackiam.OpenIDConnectProvider{ObjectMeta: metav1.ObjectMeta{Namespace: c.Namespace, Name: c.Name}}
-	op, err := controllerutil.CreateOrUpdate(ctx, r.Client, p, func() error { return r.mutateProvider(&c, p) })
+	op, err := controllerutil.CreateOrUpdate(ctx, r.Client, p, func() error { return r.mutateProvider(c, p) })
 	switch {
 	case errors.Is(err, errNotOwned):
 		c.Status.AWS = nil
-		r.setCondition(&c, metav1.ConditionFalse, v1alpha1.ReasonProviderNotOwned,
+		r.setCondition(c, v1alpha1.ConditionIAMOIDCProviderReady, metav1.ConditionFalse, v1alpha1.ReasonProviderNotOwned,
 			fmt.Sprintf("the ACK OpenIDConnectProvider %s/%s exists, but this Cluster does not control it", p.Namespace, p.Name))
-		return ctrl.Result{}, r.writeStatus(ctx, &c, before)
+		return nil
 	case err != nil:
-		return ctrl.Result{}, fmt.Errorf("create or update ACK OpenIDConnectProvider: %w", err)
+		return fmt.Errorf("create or update ACK OpenIDConnectProvider: %w", err)
 	}
 	if op != controllerutil.OperationResultNone {
 		log.FromContext(ctx).Info("wrote ACK OpenIDConnectProvider", "operation", op)
@@ -87,11 +98,11 @@ func (r *ClusterReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		c.Status.AWS = nil
 	}
 	if arn != "" && isSynced(p) {
-		r.setCondition(&c, metav1.ConditionTrue, v1alpha1.ReasonCreated, "")
+		r.setCondition(c, v1alpha1.ConditionIAMOIDCProviderReady, metav1.ConditionTrue, v1alpha1.ReasonCreated, "")
 	} else {
-		r.setCondition(&c, metav1.ConditionFalse, v1alpha1.ReasonProviderNotReady, notReadyMessage(p))
+		r.setCondition(c, v1alpha1.ConditionIAMOIDCProviderReady, metav1.ConditionFalse, v1alpha1.ReasonProviderNotReady, notReadyMessage(p))
 	}
-	return ctrl.Result{}, r.writeStatus(ctx, &c, before)
+	return nil
 }
 
 // mutateProvider sets the fields of the ACK object that the Cluster controls.
@@ -148,10 +159,10 @@ func ackCondition(p *ackiam.OpenIDConnectProvider, typ ackv1alpha1.ConditionType
 	return nil
 }
 
-func (r *ClusterReconciler) setCondition(c *v1alpha1.Cluster, status metav1.ConditionStatus, reason, message string) {
+func (r *ClusterReconciler) setCondition(c *v1alpha1.Cluster, condType string, status metav1.ConditionStatus, reason, message string) {
 	c.Status.ObservedGeneration = c.Generation
 	meta.SetStatusCondition(&c.Status.Conditions, metav1.Condition{
-		Type:               v1alpha1.ConditionIAMOIDCProviderReady,
+		Type:               condType,
 		Status:             status,
 		Reason:             reason,
 		Message:            message,

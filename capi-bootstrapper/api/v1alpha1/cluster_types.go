@@ -7,13 +7,19 @@ import (
 const (
 	// ConditionIAMOIDCProviderReady tells if the IAM OIDC provider for the issuer exists.
 	ConditionIAMOIDCProviderReady = "IAMOIDCProviderReady"
+	// ConditionDNSEndpointReady tells if the DNSEndpoint for the issuer hostname exists.
+	ConditionDNSEndpointReady = "DNSEndpointReady"
 
-	// ReasonCreated: the provider exists and the controller owns it.
+	// ReasonCreated: the object of the step exists and the controller owns it. Both conditions use it.
 	ReasonCreated = "Created"
 	// ReasonProviderNotOwned: an ACK OpenIDConnectProvider with the name of the Cluster exists, but the Cluster does not control it.
 	ReasonProviderNotOwned = "ProviderNotOwned"
 	// ReasonProviderNotReady: the ACK IAM controller did not create the provider yet, or it reports an error.
 	ReasonProviderNotReady = "ProviderNotReady"
+	// ReasonControlPlaneEndpointNotSet: the CAPI Cluster does not exist, or CAPI did not set spec.controlPlaneEndpoint.host yet.
+	ReasonControlPlaneEndpointNotSet = "ControlPlaneEndpointNotSet"
+	// ReasonDNSEndpointNotOwned: a DNSEndpoint with the name of the Cluster exists, but the Cluster does not control it.
+	ReasonDNSEndpointNotOwned = "DNSEndpointNotOwned"
 )
 
 // ClusterSpec is the desired state of a workload cluster's bootstrap steps.

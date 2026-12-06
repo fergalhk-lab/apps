@@ -15,6 +15,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -112,6 +113,41 @@ func newCluster(t *testing.T, ns, hostname string) *v1alpha1.Cluster {
 	return c
 }
 
+// newCAPICluster creates the CAPI Cluster prod-1. It omits spec.controlPlaneEndpoint when host is "".
+func newCAPICluster(t *testing.T, ns, host string) {
+	t.Helper()
+	u := &unstructured.Unstructured{Object: map[string]any{}}
+	u.SetAPIVersion("cluster.x-k8s.io/v1beta1")
+	u.SetKind("Cluster")
+	u.SetNamespace(ns)
+	u.SetName("prod-1")
+	if host != "" {
+		require.NoError(t, unstructured.SetNestedMap(u.Object, map[string]any{"host": host, "port": int64(6443)}, "spec", "controlPlaneEndpoint"))
+	}
+	require.NoError(t, k8sClient.Create(context.Background(), u))
+}
+
+func newDNSEndpoint() *unstructured.Unstructured {
+	e := &unstructured.Unstructured{}
+	e.SetGroupVersionKind(clusterbootstrap.DNSEndpointGVK)
+	return e
+}
+
+// getDNSEndpoint waits until the DNSEndpoint for c exists and returns it.
+func getDNSEndpoint(t *testing.T, c *v1alpha1.Cluster) *unstructured.Unstructured {
+	t.Helper()
+	e := newDNSEndpoint()
+	require.EventuallyWithT(t, func(ct *assert.CollectT) {
+		require.NoError(ct, k8sClient.Get(context.Background(), client.ObjectKeyFromObject(c), e))
+	}, timeout, tick)
+	return e
+}
+
+// dnsEndpointExists tells if a DNSEndpoint with the name of c exists.
+func dnsEndpointExists(c *v1alpha1.Cluster) bool {
+	return k8sClient.Get(context.Background(), client.ObjectKeyFromObject(c), newDNSEndpoint()) == nil
+}
+
 func getCluster(t require.TestingT, c *v1alpha1.Cluster) *v1alpha1.Cluster {
 	got := &v1alpha1.Cluster{}
 	require.NoError(t, k8sClient.Get(context.Background(), client.ObjectKeyFromObject(c), got))
@@ -154,14 +190,14 @@ func setACKStatus(t *testing.T, c *v1alpha1.Cluster, arn string, conds ...*ackv1
 	}, timeout, tick)
 }
 
-// waitForCondition waits until the IAM condition has the given status and reason, and returns the Cluster.
+// waitForCondition waits until the condition has the given status and reason, and returns the Cluster.
 // An empty message is not checked.
-func waitForCondition(t *testing.T, c *v1alpha1.Cluster, status metav1.ConditionStatus, reason, message string) *v1alpha1.Cluster {
+func waitForCondition(t *testing.T, c *v1alpha1.Cluster, condType string, status metav1.ConditionStatus, reason, message string) *v1alpha1.Cluster {
 	t.Helper()
 	var got *v1alpha1.Cluster
 	require.EventuallyWithT(t, func(ct *assert.CollectT) {
 		got = getCluster(ct, c)
-		cond := meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionIAMOIDCProviderReady)
+		cond := meta.FindStatusCondition(got.Status.Conditions, condType)
 		require.NotNil(ct, cond)
 		assert.Equal(ct, status, cond.Status)
 		assert.Equal(ct, reason, cond.Reason)
@@ -191,7 +227,7 @@ func TestCreatesProvider(t *testing.T) {
 	assert.Equal(t, "cluster-api.fergal.website/v1alpha1", owner.APIVersion)
 	assert.Equal(t, c.UID, owner.UID)
 
-	got := waitForCondition(t, c, metav1.ConditionFalse, v1alpha1.ReasonProviderNotReady, "")
+	got := waitForCondition(t, c, v1alpha1.ConditionIAMOIDCProviderReady, metav1.ConditionFalse, v1alpha1.ReasonProviderNotReady, "")
 	assert.Nil(t, got.Status.AWS)
 }
 
@@ -202,7 +238,7 @@ func TestReadyWhenSynced(t *testing.T) {
 
 	setACKStatus(t, c, providerARN(ns), ackCondition(ackv1alpha1.ConditionTypeResourceSynced, corev1.ConditionTrue, ""))
 
-	got := waitForCondition(t, c, metav1.ConditionTrue, v1alpha1.ReasonCreated, "")
+	got := waitForCondition(t, c, v1alpha1.ConditionIAMOIDCProviderReady, metav1.ConditionTrue, v1alpha1.ReasonCreated, "")
 	require.NotNil(t, got.Status.AWS)
 	assert.Equal(t, providerARN(ns), got.Status.AWS.OIDCProviderARN)
 	assert.Equal(t, got.Generation, got.Status.ObservedGeneration)
@@ -215,7 +251,7 @@ func TestSyncedWithoutARNNotReady(t *testing.T) {
 
 	setACKStatus(t, c, "", ackCondition(ackv1alpha1.ConditionTypeResourceSynced, corev1.ConditionTrue, "synced"))
 
-	waitForCondition(t, c, metav1.ConditionFalse, v1alpha1.ReasonProviderNotReady, "synced")
+	waitForCondition(t, c, v1alpha1.ConditionIAMOIDCProviderReady, metav1.ConditionFalse, v1alpha1.ReasonProviderNotReady, "synced")
 	require.Never(t, func() bool {
 		got := getCluster(t, c)
 		return got.Status.AWS != nil || meta.IsStatusConditionTrue(got.Status.Conditions, v1alpha1.ConditionIAMOIDCProviderReady)
@@ -231,7 +267,7 @@ func TestTerminalConditionShown(t *testing.T) {
 		ackCondition(ackv1alpha1.ConditionTypeResourceSynced, corev1.ConditionFalse, "not synced"),
 		ackCondition(ackv1alpha1.ConditionTypeTerminal, corev1.ConditionTrue, "EntityAlreadyExists: provider exists"))
 
-	waitForCondition(t, c, metav1.ConditionFalse, v1alpha1.ReasonProviderNotReady, "EntityAlreadyExists: provider exists")
+	waitForCondition(t, c, v1alpha1.ConditionIAMOIDCProviderReady, metav1.ConditionFalse, v1alpha1.ReasonProviderNotReady, "EntityAlreadyExists: provider exists")
 }
 
 func TestReadyGoesFalse(t *testing.T) {
@@ -240,11 +276,11 @@ func TestReadyGoesFalse(t *testing.T) {
 	getProvider(t, c)
 
 	setACKStatus(t, c, providerARN(ns), ackCondition(ackv1alpha1.ConditionTypeResourceSynced, corev1.ConditionTrue, ""))
-	waitForCondition(t, c, metav1.ConditionTrue, v1alpha1.ReasonCreated, "")
+	waitForCondition(t, c, v1alpha1.ConditionIAMOIDCProviderReady, metav1.ConditionTrue, v1alpha1.ReasonCreated, "")
 
 	// The provider still exists, and its ARN cannot change, so the ARN stays in status.
 	setACKStatus(t, c, providerARN(ns), ackCondition(ackv1alpha1.ConditionTypeResourceSynced, corev1.ConditionFalse, "sync failed"))
-	got := waitForCondition(t, c, metav1.ConditionFalse, v1alpha1.ReasonProviderNotReady, "sync failed")
+	got := waitForCondition(t, c, v1alpha1.ConditionIAMOIDCProviderReady, metav1.ConditionFalse, v1alpha1.ReasonProviderNotReady, "sync failed")
 	require.NotNil(t, got.Status.AWS)
 	assert.Equal(t, providerARN(ns), got.Status.AWS.OIDCProviderARN)
 }
@@ -260,11 +296,11 @@ func TestRecoversWhenConflictRemoved(t *testing.T) {
 	require.NoError(t, k8sClient.Create(context.Background(), existing))
 
 	c := newCluster(t, ns, hostname)
-	waitForCondition(t, c, metav1.ConditionFalse, v1alpha1.ReasonProviderNotOwned, "")
+	waitForCondition(t, c, v1alpha1.ConditionIAMOIDCProviderReady, metav1.ConditionFalse, v1alpha1.ReasonProviderNotOwned, "")
 
 	require.NoError(t, k8sClient.Delete(context.Background(), existing))
 
-	waitForCondition(t, c, metav1.ConditionFalse, v1alpha1.ReasonProviderNotReady, "")
+	waitForCondition(t, c, v1alpha1.ConditionIAMOIDCProviderReady, metav1.ConditionFalse, v1alpha1.ReasonProviderNotReady, "")
 	p := getProvider(t, c)
 	owner := metav1.GetControllerOf(p)
 	require.NotNil(t, owner)
@@ -284,7 +320,7 @@ func TestNotOwned(t *testing.T) {
 
 	c := newCluster(t, ns, hostname)
 
-	got := waitForCondition(t, c, metav1.ConditionFalse, v1alpha1.ReasonProviderNotOwned, "")
+	got := waitForCondition(t, c, v1alpha1.ConditionIAMOIDCProviderReady, metav1.ConditionFalse, v1alpha1.ReasonProviderNotOwned, "")
 	assert.Nil(t, got.Status.AWS)
 
 	p := getProvider(t, c)
@@ -340,10 +376,105 @@ func TestKeepsLateInitializedThumbprints(t *testing.T) {
 
 func TestNoIssuerHostname(t *testing.T) {
 	ns := newNamespace(t)
+	newCAPICluster(t, ns, "192.0.2.10")
 	c := newCluster(t, ns, "")
 
 	require.Never(t, func() bool {
 		err := k8sClient.Get(context.Background(), client.ObjectKeyFromObject(c), &ackiam.OpenIDConnectProvider{})
-		return err == nil || len(getCluster(t, c).Status.Conditions) > 0
+		return err == nil || dnsEndpointExists(c) || len(getCluster(t, c).Status.Conditions) > 0
 	}, quiet, tick)
+}
+
+func TestDNSEndpointRecordType(t *testing.T) {
+	cases := map[string]struct{ host, recordType string }{
+		"ipv4":     {"192.0.2.10", "A"},
+		"ipv6":     {"2001:db8::10", "AAAA"},
+		"hostname": {"lb.example.net", "CNAME"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			ns := newNamespace(t)
+			newCAPICluster(t, ns, tc.host)
+			c := newCluster(t, ns, issuerHostname(ns))
+
+			e := getDNSEndpoint(t, c)
+			endpoints, found, err := unstructured.NestedSlice(e.Object, "spec", "endpoints")
+			require.NoError(t, err)
+			require.True(t, found)
+			assert.Equal(t, []any{map[string]any{
+				"dnsName":    issuerHostname(ns),
+				"recordType": tc.recordType,
+				"targets":    []any{tc.host},
+				"providerSpecific": []any{map[string]any{
+					"name": clusterbootstrap.ProviderSpecificCloudflareProxied, "value": "true",
+				}},
+			}}, endpoints)
+
+			owner := metav1.GetControllerOf(e)
+			require.NotNil(t, owner)
+			assert.Equal(t, c.UID, owner.UID)
+			waitForCondition(t, c, v1alpha1.ConditionDNSEndpointReady, metav1.ConditionTrue, v1alpha1.ReasonCreated, "")
+		})
+	}
+}
+
+func TestDNSEndpointNoControlPlaneHost(t *testing.T) {
+	ns := newNamespace(t)
+	newCAPICluster(t, ns, "")
+	c := newCluster(t, ns, issuerHostname(ns))
+
+	waitForCondition(t, c, v1alpha1.ConditionDNSEndpointReady, metav1.ConditionFalse, v1alpha1.ReasonControlPlaneEndpointNotSet,
+		"waiting for CAPI to set spec.controlPlaneEndpoint.host on Cluster prod-1")
+	require.Never(t, func() bool { return dnsEndpointExists(c) }, quiet, tick)
+}
+
+func TestDNSEndpointNoCAPICluster(t *testing.T) {
+	ns := newNamespace(t)
+	c := newCluster(t, ns, issuerHostname(ns))
+
+	waitForCondition(t, c, v1alpha1.ConditionDNSEndpointReady, metav1.ConditionFalse, v1alpha1.ReasonControlPlaneEndpointNotSet,
+		"waiting for CAPI to set spec.controlPlaneEndpoint.host on Cluster prod-1")
+	require.Never(t, func() bool { return dnsEndpointExists(c) }, quiet, tick)
+}
+
+func TestDNSEndpointNotOwned(t *testing.T) {
+	ns := newNamespace(t)
+	existing := newDNSEndpoint()
+	existing.SetNamespace(ns)
+	existing.SetName("prod-1")
+	require.NoError(t, unstructured.SetNestedSlice(existing.Object, []any{map[string]any{
+		"dnsName":    "other.example.com",
+		"recordType": "A",
+		"targets":    []any{"192.0.2.99"},
+	}}, "spec", "endpoints"))
+	require.NoError(t, k8sClient.Create(context.Background(), existing))
+
+	newCAPICluster(t, ns, "192.0.2.10")
+	c := newCluster(t, ns, issuerHostname(ns))
+
+	waitForCondition(t, c, v1alpha1.ConditionDNSEndpointReady, metav1.ConditionFalse, v1alpha1.ReasonDNSEndpointNotOwned,
+		"the DNSEndpoint "+ns+"/prod-1 exists, but this Cluster does not control it")
+
+	e := getDNSEndpoint(t, c)
+	assert.Empty(t, e.GetOwnerReferences())
+	endpoints, found, err := unstructured.NestedSlice(e.Object, "spec", "endpoints")
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Len(t, endpoints, 1)
+	assert.Equal(t, "other.example.com", endpoints[0].(map[string]any)["dnsName"])
+}
+
+func TestDNSEndpointCreatedWhenProviderNotOwned(t *testing.T) {
+	ns := newNamespace(t)
+	url := "https://" + issuerHostname(ns)
+	existing := &ackiam.OpenIDConnectProvider{
+		ObjectMeta: metav1.ObjectMeta{Name: "prod-1", Namespace: ns},
+		Spec:       ackiam.OpenIDConnectProviderSpec{URL: &url},
+	}
+	require.NoError(t, k8sClient.Create(context.Background(), existing))
+	newCAPICluster(t, ns, "192.0.2.10")
+	c := newCluster(t, ns, issuerHostname(ns))
+
+	waitForCondition(t, c, v1alpha1.ConditionIAMOIDCProviderReady, metav1.ConditionFalse, v1alpha1.ReasonProviderNotOwned, "")
+	waitForCondition(t, c, v1alpha1.ConditionDNSEndpointReady, metav1.ConditionTrue, v1alpha1.ReasonCreated, "")
 }
