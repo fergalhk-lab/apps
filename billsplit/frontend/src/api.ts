@@ -92,12 +92,38 @@ export type CurrenciesResponse = {
   updatedAt: string
 }
 
-export const api = {
-  register: (username: string, password: string, inviteCode: string) =>
-    request<void>('POST', '/auth/register', { username, password, inviteCode }),
+export type GoogleLoginResult =
+  | { kind: 'signedIn'; username: string; isAdmin: boolean }
+  | { kind: 'notRegistered' }
 
-  login: async (username: string, password: string): Promise<{ username: string; isAdmin: boolean }> => {
-    const res = await request<{ username: string; isAdmin: boolean }>('POST', '/auth/login', { username, password })
+export const api = {
+  getAuthConfig: () => request<{ googleClientId: string }>('GET', '/auth/config'),
+
+  googleLogin: async (credential: string): Promise<GoogleLoginResult> => {
+    const res = await fetch(BASE + '/auth/google', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ credential }),
+    })
+    if (res.status === 403) return { kind: 'notRegistered' }
+    const data = await res.json()
+    if (!res.ok) {
+      throw Object.assign(new Error(data.error || 'Request failed'), { status: res.status })
+    }
+    storeIdentity(data.username, data.isAdmin)
+    return { kind: 'signedIn', username: data.username, isAdmin: data.isAdmin }
+  },
+
+  register: async (
+    credential: string,
+    username: string,
+    inviteCode: string,
+  ): Promise<{ username: string; isAdmin: boolean }> => {
+    const res = await request<{ username: string; isAdmin: boolean }>('POST', '/auth/register', {
+      credential,
+      username,
+      inviteCode,
+    })
     storeIdentity(res.username, res.isAdmin)
     return res
   },

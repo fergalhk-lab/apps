@@ -1,6 +1,6 @@
 // frontend/src/api.test.ts
-import { describe, it, expect, beforeEach } from 'vitest'
-import { storeIdentity, clearIdentity, getIdentity, USERNAME_KEY, IS_ADMIN_KEY } from './api'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { api, storeIdentity, clearIdentity, getIdentity, USERNAME_KEY, IS_ADMIN_KEY } from './api'
 
 describe('identity localStorage helpers', () => {
   beforeEach(() => {
@@ -37,5 +37,53 @@ describe('identity localStorage helpers', () => {
   it('getIdentity correctly reads isAdmin=true', () => {
     storeIdentity('admin', true)
     expect(getIdentity().isAdmin).toBe(true)
+  })
+})
+
+function stubFetch(status: number, body: unknown) {
+  const fn = vi.fn().mockResolvedValue({
+    ok: status >= 200 && status < 300,
+    status,
+    json: () => Promise.resolve(body),
+  })
+  vi.stubGlobal('fetch', fn)
+  return fn
+}
+
+describe('google auth api', () => {
+  beforeEach(() => {
+    localStorage.clear()
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('googleLogin stores identity on 200', async () => {
+    stubFetch(200, { username: 'alice', isAdmin: true })
+    const result = await api.googleLogin('cred')
+    expect(result.kind).toBe('signedIn')
+    expect(getIdentity()).toEqual({ username: 'alice', isAdmin: true })
+  })
+
+  it('googleLogin returns notRegistered on 403', async () => {
+    stubFetch(403, { error: 'account not registered' })
+    const result = await api.googleLogin('cred')
+    expect(result.kind).toBe('notRegistered')
+    expect(getIdentity().username).toBe('')
+  })
+
+  it('register sends credential and stores identity', async () => {
+    const fetchMock = stubFetch(200, { username: 'bob', isAdmin: false })
+    await api.register('c', 'bob', 'i')
+    const init = fetchMock.mock.calls[0][1]
+    expect(JSON.parse(init.body)).toEqual({ credential: 'c', username: 'bob', inviteCode: 'i' })
+    expect(getIdentity().username).toBe('bob')
+  })
+
+  it('register throws with status 401 on expired credential', async () => {
+    stubFetch(401, { error: 'invalid token' })
+    vi.stubGlobal('location', { href: '' })
+    await expect(api.register('c', 'bob', 'i')).rejects.toMatchObject({ status: 401 })
   })
 })

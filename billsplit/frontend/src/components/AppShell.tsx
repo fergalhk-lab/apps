@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { Outlet, useMatch, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api, getIdentity, type Group } from '@/api'
+import { disableGoogleAutoSelect } from '@/lib/googleIdentity'
 import Sidebar from '@/components/Sidebar'
 import CreateGroupDialog from '@/components/CreateGroupDialog'
 
@@ -38,6 +39,7 @@ export default function AppShell() {
     try {
       await api.logout()
     } finally {
+      disableGoogleAutoSelect()
       navigate('/login')
     }
   }

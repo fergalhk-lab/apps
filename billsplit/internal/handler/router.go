@@ -19,7 +19,7 @@ type Services struct {
 	FXRates     *fxrates.Cache
 }
 
-func NewRouter(svc Services, logger *zap.Logger, secureCookie bool) http.Handler {
+func NewRouter(svc Services, logger *zap.Logger, secureCookie bool, googleClientID string) http.Handler {
 	logger = logger.Named("handler")
 	mux := http.NewServeMux()
 
@@ -27,8 +27,9 @@ func NewRouter(svc Services, logger *zap.Logger, secureCookie bool) http.Handler
 	mux.HandleFunc("GET /readyz", readyzHandler())
 
 	// Auth (no JWT required)
-	mux.HandleFunc("POST /api/auth/register", authRegisterHandler(svc.Auth, logger))
-	mux.HandleFunc("POST /api/auth/login", authLoginHandler(svc.Auth, secureCookie))
+	mux.HandleFunc("GET /api/auth/config", authConfigHandler(googleClientID))
+	mux.HandleFunc("POST /api/auth/google", googleLoginHandler(svc.Auth, logger, secureCookie))
+	mux.HandleFunc("POST /api/auth/register", authRegisterHandler(svc.Auth, logger, secureCookie))
 	mux.HandleFunc("POST /api/auth/logout", authLogoutHandler(secureCookie))
 
 	// Users

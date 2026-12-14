@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/fergalhk-lab/apps/billsplit/internal/service"
+	"github.com/fergalhk-lab/apps/billsplit/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap/zaptest"
@@ -14,7 +15,7 @@ import (
 func setupSettlementTest(t *testing.T) (*service.AuthService, *service.InviteService, *service.GroupService, *service.SettlementService) {
 	t.Helper()
 	st := newTestStore(t)
-	auth := service.NewAuthService(st, "secret", testAuthExpiry, zaptest.NewLogger(t))
+	auth := service.NewAuthService(st, testutil.NewFakeGoogleVerifier(), "secret", testAuthExpiry, zaptest.NewLogger(t))
 	invites := service.NewInviteService(st, zaptest.NewLogger(t))
 	groups := service.NewGroupService(st, zaptest.NewLogger(t))
 	settlements := service.NewSettlementService(st, zaptest.NewLogger(t))
@@ -41,7 +42,7 @@ func TestAddSettlement_GroupNotFound(t *testing.T) {
 func TestAddSettlement_AppearsInListEvents(t *testing.T) {
 	st := newTestStore(t)
 	ctx := context.Background()
-	auth := service.NewAuthService(st, "secret", testAuthExpiry, zaptest.NewLogger(t))
+	auth := service.NewAuthService(st, testutil.NewFakeGoogleVerifier(), "secret", testAuthExpiry, zaptest.NewLogger(t))
 	invites := service.NewInviteService(st, zaptest.NewLogger(t))
 	groups := service.NewGroupService(st, zaptest.NewLogger(t))
 	settlements := service.NewSettlementService(st, zaptest.NewLogger(t))

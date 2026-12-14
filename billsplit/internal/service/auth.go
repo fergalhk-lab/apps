@@ -6,21 +6,29 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/fergalhk-lab/apps/billsplit/internal/domain"
 	"github.com/fergalhk-lab/apps/billsplit/internal/store"
 	"github.com/golang-jwt/jwt/v5"
 	"go.uber.org/zap"
-	"golang.org/x/crypto/bcrypt"
 )
 
 const usersKey = "users.json"
 
 var (
-	ErrInvalidInvite  = errors.New("invalid or already-used invite code")
-	ErrUsernameTaken  = errors.New("username already taken")
-	ErrBadCredentials = errors.New("invalid username or password")
+	ErrInvalidInvite = errors.New("invalid or already-used invite code")
+	ErrUsernameTaken = errors.New("username already taken")
+
+	ErrInvalidToken       = errors.New("invalid google token")
+	ErrNotRegistered      = errors.New("google account is not registered")
+	ErrGoogleAccountTaken = errors.New("google account already registered")
+	ErrInvalidUsername    = errors.New("invalid username")
+	ErrUserNotFound       = errors.New("user not found")
+	ErrAlreadyLinked      = errors.New("user is already linked to a google account")
+	ErrEmailTaken         = errors.New("email already linked to another user")
+	ErrInvalidEmail       = errors.New("invalid email")
 )
 
 type Claims struct {
@@ -39,78 +47,20 @@ type Session struct {
 
 type AuthService struct {
 	store     store.Store
+	verifier  GoogleTokenVerifier
 	jwtSecret string
 	expiry    time.Duration
 	logger    *zap.Logger
 }
 
-func NewAuthService(s store.Store, jwtSecret string, expiry time.Duration, logger *zap.Logger) *AuthService {
+func NewAuthService(s store.Store, verifier GoogleTokenVerifier, jwtSecret string, expiry time.Duration, logger *zap.Logger) *AuthService {
 	return &AuthService{
 		store:     s,
+		verifier:  verifier,
 		jwtSecret: jwtSecret,
 		expiry:    expiry,
 		logger:    logger.Named("service.auth"),
 	}
-}
-
-func (a *AuthService) Register(ctx context.Context, username, password, inviteCode string) error {
-	return withRetry(ctx, a.store, usersKey, a.logger, func(data []byte) ([]byte, error) {
-		ud, err := a.unmarshalOrEmpty(data)
-		if err != nil {
-			return nil, err
-		}
-
-		if !a.hasValidInvite(ud, inviteCode) {
-			return nil, ErrInvalidInvite
-		}
-		for _, u := range ud.Users {
-			if u.Username == username {
-				return nil, ErrUsernameTaken
-			}
-		}
-
-		hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-		if err != nil {
-			return nil, fmt.Errorf("hash password: %w", err)
-		}
-
-		isAdmin := a.inviteIsAdmin(ud, inviteCode)
-		for i := range ud.Invites {
-			if ud.Invites[i].Code == inviteCode {
-				ud.Invites[i].Used = true
-			}
-		}
-		ud.Users = append(ud.Users, domain.User{
-			Username:     username,
-			PasswordHash: string(hash),
-			GroupIDs:     []string{},
-			IsAdmin:      isAdmin,
-		})
-		return json.Marshal(ud)
-	})
-}
-
-func (a *AuthService) Login(ctx context.Context, username, password string) (Session, error) {
-	data, _, err := a.store.ReadObject(ctx, usersKey)
-	if errors.Is(err, store.ErrNotFound) {
-		return Session{}, ErrBadCredentials
-	}
-	if err != nil {
-		return Session{}, err
-	}
-	var ud domain.UsersData
-	if err := json.Unmarshal(data, &ud); err != nil {
-		return Session{}, err
-	}
-	for _, u := range ud.Users {
-		if u.Username == username {
-			if bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(password)) != nil {
-				return Session{}, ErrBadCredentials
-			}
-			return a.issueToken(Claims{Username: u.Username, IsAdmin: u.IsAdmin})
-		}
-	}
-	return Session{}, ErrBadCredentials
 }
 
 // ListUsers returns a summary of every registered user.
@@ -199,4 +149,164 @@ func (a *AuthService) inviteIsAdmin(ud domain.UsersData, code string) bool {
 		}
 	}
 	return false
+}
+
+func (a *AuthService) verify(ctx context.Context, idToken string) (GoogleIdentity, error) {
+	id, err := a.verifier.Verify(ctx, idToken)
+	if err != nil {
+		return GoogleIdentity{}, fmt.Errorf("%w: %v", ErrInvalidToken, err)
+	}
+	if id.Sub == "" {
+		return GoogleIdentity{}, fmt.Errorf("%w: missing subject", ErrInvalidToken)
+	}
+	return id, nil
+}
+
+func userClaims(u domain.User) Claims {
+	return Claims{Username: u.Username, IsAdmin: u.IsAdmin}
+}
+
+// LoginWithGoogle signs in the user whose stored Google subject matches the
+// token. A user that has a linked email but no subject yet is matched by
+// verified email on first sign-in, and the subject is stored.
+func (a *AuthService) LoginWithGoogle(ctx context.Context, idToken string) (Session, error) {
+	id, err := a.verify(ctx, idToken)
+	if err != nil {
+		return Session{}, err
+	}
+
+	data, _, err := a.store.ReadObject(ctx, usersKey)
+	if errors.Is(err, store.ErrNotFound) {
+		return Session{}, ErrNotRegistered
+	}
+	if err != nil {
+		return Session{}, err
+	}
+	ud, err := a.unmarshalOrEmpty(data)
+	if err != nil {
+		return Session{}, err
+	}
+	for _, u := range ud.Users {
+		if u.GoogleSub == id.Sub {
+			return a.issueToken(userClaims(u))
+		}
+	}
+	if !id.EmailVerified || id.Email == "" {
+		return Session{}, ErrNotRegistered
+	}
+
+	var claims Claims
+	err = withRetry(ctx, a.store, usersKey, a.logger, func(data []byte) ([]byte, error) {
+		ud, err := a.unmarshalOrEmpty(data)
+		if err != nil {
+			return nil, err
+		}
+		match := -1
+		for i, u := range ud.Users {
+			if u.GoogleSub == id.Sub {
+				// Another request stored this sub meanwhile.
+				claims = userClaims(u)
+				return nil, errAlreadyApplied
+			}
+			if u.GoogleSub == "" && u.GoogleEmail != "" && strings.EqualFold(u.GoogleEmail, id.Email) {
+				match = i
+			}
+		}
+		if match < 0 {
+			return nil, ErrNotRegistered
+		}
+		ud.Users[match].GoogleSub = id.Sub
+		claims = userClaims(ud.Users[match])
+		return json.Marshal(ud)
+	})
+	if err != nil && !errors.Is(err, errAlreadyApplied) {
+		return Session{}, err
+	}
+	return a.issueToken(claims)
+}
+
+// errAlreadyApplied aborts a withRetry mutation whose effect is already stored.
+var errAlreadyApplied = errors.New("already applied")
+
+// RegisterWithGoogle creates a user bound to the Google account in idToken,
+// consuming inviteCode, and signs them in.
+func (a *AuthService) RegisterWithGoogle(ctx context.Context, idToken, username, inviteCode string) (Session, error) {
+	id, err := a.verify(ctx, idToken)
+	if err != nil {
+		return Session{}, err
+	}
+	username = strings.TrimSpace(username)
+	if username == "" {
+		return Session{}, ErrInvalidUsername
+	}
+
+	var claims Claims
+	err = withRetry(ctx, a.store, usersKey, a.logger, func(data []byte) ([]byte, error) {
+		ud, err := a.unmarshalOrEmpty(data)
+		if err != nil {
+			return nil, err
+		}
+		if !a.hasValidInvite(ud, inviteCode) {
+			return nil, ErrInvalidInvite
+		}
+		for _, u := range ud.Users {
+			if u.Username == username {
+				return nil, ErrUsernameTaken
+			}
+			if u.GoogleSub == id.Sub {
+				return nil, ErrGoogleAccountTaken
+			}
+		}
+		isAdmin := a.inviteIsAdmin(ud, inviteCode)
+		for i := range ud.Invites {
+			if ud.Invites[i].Code == inviteCode {
+				ud.Invites[i].Used = true
+			}
+		}
+		u := domain.User{
+			Username:    username,
+			GroupIDs:    []string{},
+			IsAdmin:     isAdmin,
+			GoogleSub:   id.Sub,
+			GoogleEmail: id.Email,
+		}
+		ud.Users = append(ud.Users, u)
+		claims = userClaims(u)
+		return json.Marshal(ud)
+	})
+	if err != nil {
+		return Session{}, err
+	}
+	return a.issueToken(claims)
+}
+
+// LinkGoogleEmail records the Google email an existing user will sign in with.
+// The subject is stored on their first Google sign-in.
+func (a *AuthService) LinkGoogleEmail(ctx context.Context, username, email string) error {
+	email = strings.TrimSpace(email)
+	if email == "" {
+		return ErrInvalidEmail
+	}
+	return withRetry(ctx, a.store, usersKey, a.logger, func(data []byte) ([]byte, error) {
+		ud, err := a.unmarshalOrEmpty(data)
+		if err != nil {
+			return nil, err
+		}
+		target := -1
+		for i, u := range ud.Users {
+			if u.Username == username {
+				target = i
+			} else if u.GoogleEmail != "" && strings.EqualFold(u.GoogleEmail, email) {
+				return nil, ErrEmailTaken
+			}
+		}
+		if target < 0 {
+			return nil, ErrUserNotFound
+		}
+		if ud.Users[target].GoogleSub != "" {
+			return nil, ErrAlreadyLinked
+		}
+		ud.Users[target].GoogleEmail = email
+		return json.Marshal(ud)
+	})
 }

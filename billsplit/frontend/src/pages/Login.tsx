@@ -1,68 +1,58 @@
 // frontend/src/pages/Login.tsx
-import { useState } from 'react'
-import { useNavigate, Link } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { api } from '@/api'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import { loadGoogleIdentity, renderGoogleButton } from '@/lib/googleIdentity'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 
 export default function Login() {
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
   const [error, setError] = useState('')
+  const buttonRef = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    setError('')
-    try {
-      await api.login(username, password)
-      navigate('/')
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Login failed')
+  useEffect(() => {
+    let cancelled = false
+
+    async function onCredential(credential: string) {
+      setError('')
+      try {
+        const result = await api.googleLogin(credential)
+        if (result.kind === 'notRegistered') {
+          navigate('/register', { state: { credential } })
+        } else {
+          navigate('/groups')
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Sign in failed')
+      }
     }
-  }
+
+    async function setup() {
+      try {
+        const [{ googleClientId }] = await Promise.all([api.getAuthConfig(), loadGoogleIdentity()])
+        if (cancelled || !buttonRef.current) return
+        renderGoogleButton(buttonRef.current, googleClientId, onCredential)
+      } catch (err) {
+        if (!cancelled) setError(err instanceof Error ? err.message : 'Could not load Google sign-in')
+      }
+    }
+
+    setup()
+    return () => {
+      cancelled = true
+    }
+  }, [navigate])
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-background px-4">
       <Card className="w-full max-w-sm">
         <CardHeader>
           <CardTitle className="text-2xl">BillSplit</CardTitle>
-          <CardDescription>Sign in to your account</CardDescription>
+          <CardDescription>Sign in with your Google account</CardDescription>
         </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="username">Username</Label>
-              <Input
-                id="username"
-                placeholder="Username"
-                value={username}
-                onChange={e => setUsername(e.target.value)}
-                required
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="password">Password</Label>
-              <Input
-                id="password"
-                type="password"
-                placeholder="Password"
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-                required
-              />
-            </div>
-            {error && <p className="text-sm text-destructive">{error}</p>}
-            <Button type="submit" className="w-full">Sign in</Button>
-          </form>
-          <p className="mt-4 text-sm text-center text-muted-foreground">
-            No account?{' '}
-            <Link to="/register" className="text-primary hover:underline">
-              Register
-            </Link>
-          </p>
+        <CardContent className="space-y-4">
+          <div ref={buttonRef} className="flex justify-center" />
+          {error && <p className="text-sm text-destructive">{error}</p>}
         </CardContent>
       </Card>
     </div>

@@ -64,6 +64,7 @@ services:
       AWS_ENDPOINT_URL_S3: http://s3:7070
       JWT_SECRET: local-dev-secret-change-me
       PORT: "8080"
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?set GOOGLE_CLIENT_ID}
       AWS_ACCESS_KEY_ID: localaccesskey
       AWS_SECRET_ACCESS_KEY: localsecretkey
     depends_on:

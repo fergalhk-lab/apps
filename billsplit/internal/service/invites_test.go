@@ -6,13 +6,14 @@ import (
 	"testing"
 
 	"github.com/fergalhk-lab/apps/billsplit/internal/service"
+	"github.com/fergalhk-lab/apps/billsplit/internal/testutil"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap/zaptest"
 )
 
 func TestGenerateInvite(t *testing.T) {
 	st := newTestStore(t)
-	auth := service.NewAuthService(st, "secret", testAuthExpiry, zaptest.NewLogger(t))
+	auth := service.NewAuthService(st, testutil.NewFakeGoogleVerifier(), "secret", testAuthExpiry, zaptest.NewLogger(t))
 	invites := service.NewInviteService(st, zaptest.NewLogger(t))
 	ctx := context.Background()
 
@@ -22,7 +23,7 @@ func TestGenerateInvite(t *testing.T) {
 	require.NotEmpty(t, code, "expected non-empty code")
 
 	// New user can register with generated code
-	err = auth.Register(ctx, "bob", "pw", code)
+	_, err = auth.RegisterWithGoogle(ctx, "bob", "bob", code)
 	require.NoError(t, err, "register with generated invite: %v", err)
 }
 
