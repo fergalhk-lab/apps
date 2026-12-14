@@ -38,11 +38,10 @@ func (v *verifier) Verify(ctx context.Context, idToken string) (service.GoogleId
 		return service.GoogleIdentity{}, fmt.Errorf("unexpected token issuer %q", tok.Issuer)
 	}
 	var claims struct {
-		Email         string `json:"email"`
-		EmailVerified bool   `json:"email_verified"`
+		Email string `json:"email"`
 	}
 	if err := tok.Claims(&claims); err != nil {
 		return service.GoogleIdentity{}, fmt.Errorf("decode claims: %w", err)
 	}
-	return service.GoogleIdentity{Sub: tok.Subject, Email: claims.Email, EmailVerified: claims.EmailVerified}, nil
+	return service.GoogleIdentity{Sub: tok.Subject, Email: claims.Email}, nil
 }

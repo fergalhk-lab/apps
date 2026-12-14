@@ -25,10 +25,6 @@ var (
 	ErrNotRegistered      = errors.New("google account is not registered")
 	ErrGoogleAccountTaken = errors.New("google account already registered")
 	ErrInvalidUsername    = errors.New("invalid username")
-	ErrUserNotFound       = errors.New("user not found")
-	ErrAlreadyLinked      = errors.New("user is already linked to a google account")
-	ErrEmailTaken         = errors.New("email already linked to another user")
-	ErrInvalidEmail       = errors.New("invalid email")
 )
 
 type Claims struct {
@@ -166,9 +162,7 @@ func userClaims(u domain.User) Claims {
 	return Claims{Username: u.Username, IsAdmin: u.IsAdmin}
 }
 
-// LoginWithGoogle signs in the user whose stored Google subject matches the
-// token. A user that has a linked email but no subject yet is matched by
-// verified email on first sign-in, and the subject is stored.
+// LoginWithGoogle signs in the user whose stored Google subject matches the token.
 func (a *AuthService) LoginWithGoogle(ctx context.Context, idToken string) (Session, error) {
 	id, err := a.verify(ctx, idToken)
 	if err != nil {
@@ -191,42 +185,8 @@ func (a *AuthService) LoginWithGoogle(ctx context.Context, idToken string) (Sess
 			return a.issueToken(userClaims(u))
 		}
 	}
-	if !id.EmailVerified || id.Email == "" {
-		return Session{}, ErrNotRegistered
-	}
-
-	var claims Claims
-	err = withRetry(ctx, a.store, usersKey, a.logger, func(data []byte) ([]byte, error) {
-		ud, err := a.unmarshalOrEmpty(data)
-		if err != nil {
-			return nil, err
-		}
-		match := -1
-		for i, u := range ud.Users {
-			if u.GoogleSub == id.Sub {
-				// Another request stored this sub meanwhile.
-				claims = userClaims(u)
-				return nil, errAlreadyApplied
-			}
-			if u.GoogleSub == "" && u.GoogleEmail != "" && strings.EqualFold(u.GoogleEmail, id.Email) {
-				match = i
-			}
-		}
-		if match < 0 {
-			return nil, ErrNotRegistered
-		}
-		ud.Users[match].GoogleSub = id.Sub
-		claims = userClaims(ud.Users[match])
-		return json.Marshal(ud)
-	})
-	if err != nil && !errors.Is(err, errAlreadyApplied) {
-		return Session{}, err
-	}
-	return a.issueToken(claims)
+	return Session{}, ErrNotRegistered
 }
-
-// errAlreadyApplied aborts a withRetry mutation whose effect is already stored.
-var errAlreadyApplied = errors.New("already applied")
 
 // RegisterWithGoogle creates a user bound to the Google account in idToken,
 // consuming inviteCode, and signs them in.
@@ -278,35 +238,4 @@ func (a *AuthService) RegisterWithGoogle(ctx context.Context, idToken, username,
 		return Session{}, err
 	}
 	return a.issueToken(claims)
-}
-
-// LinkGoogleEmail records the Google email an existing user will sign in with.
-// The subject is stored on their first Google sign-in.
-func (a *AuthService) LinkGoogleEmail(ctx context.Context, username, email string) error {
-	email = strings.TrimSpace(email)
-	if email == "" {
-		return ErrInvalidEmail
-	}
-	return withRetry(ctx, a.store, usersKey, a.logger, func(data []byte) ([]byte, error) {
-		ud, err := a.unmarshalOrEmpty(data)
-		if err != nil {
-			return nil, err
-		}
-		target := -1
-		for i, u := range ud.Users {
-			if u.Username == username {
-				target = i
-			} else if u.GoogleEmail != "" && strings.EqualFold(u.GoogleEmail, email) {
-				return nil, ErrEmailTaken
-			}
-		}
-		if target < 0 {
-			return nil, ErrUserNotFound
-		}
-		if ud.Users[target].GoogleSub != "" {
-			return nil, ErrAlreadyLinked
-		}
-		ud.Users[target].GoogleEmail = email
-		return json.Marshal(ud)
-	})
 }

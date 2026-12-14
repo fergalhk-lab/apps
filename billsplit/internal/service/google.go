@@ -4,9 +4,8 @@ import "context"
 
 // GoogleIdentity is the verified identity extracted from a Google ID token.
 type GoogleIdentity struct {
-	Sub           string
-	Email         string
-	EmailVerified bool
+	Sub   string
+	Email string
 }
 
 // GoogleTokenVerifier validates a Google ID token and returns the identity it carries.
