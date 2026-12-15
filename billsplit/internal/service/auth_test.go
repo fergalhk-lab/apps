@@ -3,7 +3,6 @@ package service_test
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 	"time"
 
@@ -121,19 +120,6 @@ func newGoogleAuth(t *testing.T) (*service.AuthService, *service.InviteService, 
 	return auth, service.NewInviteService(st, zaptest.NewLogger(t)), fake, st
 }
 
-// seedLegacyUsers writes users that have no Google identity, like the users
-// that exist when this change is first deployed.
-func seedLegacyUsers(t *testing.T, st store.Store, usernames ...string) {
-	t.Helper()
-	ud := domain.UsersData{Users: []domain.User{}, Invites: []domain.Invite{}}
-	for _, u := range usernames {
-		ud.Users = append(ud.Users, domain.User{Username: u, GroupIDs: []string{}})
-	}
-	data, err := json.Marshal(ud)
-	require.NoError(t, err)
-	require.NoError(t, st.ForceWriteObject(context.Background(), "users.json", data))
-}
-
 func newInvite(t *testing.T, invites *service.InviteService, admin bool) string {
 	t.Helper()
 	code, err := invites.GenerateInvite(context.Background(), admin)
@@ -221,121 +207,13 @@ func TestLoginWithGoogle_InvalidToken(t *testing.T) {
 	require.ErrorIs(t, err, service.ErrInvalidToken)
 }
 
-func TestLoginWithGoogle_FirstSignInLinksByEmail(t *testing.T) {
-	auth, _, fake, st := newGoogleAuth(t)
-	ctx := context.Background()
-	seedLegacyUsers(t, st, "alice", "bob")
-	require.NoError(t, auth.LinkGoogleEmail(ctx, "alice", "Alice@Gmail.com"))
-	fake.Set("t", service.GoogleIdentity{Sub: "s1", Email: "alice@gmail.com", EmailVerified: true})
-
-	sess, err := auth.LoginWithGoogle(ctx, "t")
-	require.NoError(t, err)
-	assert.Equal(t, "alice", sess.Claims.Username)
-}
-
-func TestLoginWithGoogle_StoresSubOnFirstSignIn(t *testing.T) {
-	auth, _, fake, st := newGoogleAuth(t)
-	ctx := context.Background()
-	seedLegacyUsers(t, st, "alice")
-	require.NoError(t, auth.LinkGoogleEmail(ctx, "alice", "alice@gmail.com"))
-	fake.Set("t", service.GoogleIdentity{Sub: "s1", Email: "alice@gmail.com", EmailVerified: true})
-	_, err := auth.LoginWithGoogle(ctx, "t")
-	require.NoError(t, err)
-
-	fake.Set("t2", service.GoogleIdentity{Sub: "s1", Email: "other@example.com", EmailVerified: true})
-	sess, err := auth.LoginWithGoogle(ctx, "t2")
-	require.NoError(t, err)
-	assert.Equal(t, "alice", sess.Claims.Username)
-}
-
-func TestLoginWithGoogle_UnverifiedEmailDoesNotLink(t *testing.T) {
-	auth, _, fake, st := newGoogleAuth(t)
-	ctx := context.Background()
-	seedLegacyUsers(t, st, "alice")
-	require.NoError(t, auth.LinkGoogleEmail(ctx, "alice", "alice@gmail.com"))
-	fake.Set("t", service.GoogleIdentity{Sub: "s1", Email: "alice@gmail.com", EmailVerified: false})
-	_, err := auth.LoginWithGoogle(ctx, "t")
-	require.ErrorIs(t, err, service.ErrNotRegistered)
-}
-
-func TestLoginWithGoogle_EmailIgnoredAfterSubSet(t *testing.T) {
-	auth, _, fake, st := newGoogleAuth(t)
-	ctx := context.Background()
-	seedLegacyUsers(t, st, "alice")
-	require.NoError(t, auth.LinkGoogleEmail(ctx, "alice", "alice@gmail.com"))
-	fake.Set("t", service.GoogleIdentity{Sub: "s1", Email: "alice@gmail.com", EmailVerified: true})
-	_, err := auth.LoginWithGoogle(ctx, "t")
-	require.NoError(t, err)
-
-	fake.Set("t2", service.GoogleIdentity{Sub: "s2", Email: "alice@gmail.com", EmailVerified: true})
-	_, err = auth.LoginWithGoogle(ctx, "t2")
-	require.ErrorIs(t, err, service.ErrNotRegistered)
-}
-
-func TestLinkGoogleEmail_UnknownUser(t *testing.T) {
-	auth, _, _, _ := newGoogleAuth(t)
-	err := auth.LinkGoogleEmail(context.Background(), "ghost", "g@example.com")
-	require.ErrorIs(t, err, service.ErrUserNotFound)
-}
-
-func TestLinkGoogleEmail_AlreadyLinked(t *testing.T) {
-	auth, invites, _, _ := newGoogleAuth(t)
-	ctx := context.Background()
-	_, err := auth.RegisterWithGoogle(ctx, "alice", "alice", newInvite(t, invites, false))
-	require.NoError(t, err)
-	err = auth.LinkGoogleEmail(ctx, "alice", "a@example.com")
-	require.ErrorIs(t, err, service.ErrAlreadyLinked)
-}
-
-func TestLinkGoogleEmail_EmailOnOtherUser(t *testing.T) {
-	auth, _, _, st := newGoogleAuth(t)
-	ctx := context.Background()
-	seedLegacyUsers(t, st, "alice", "bob")
-	require.NoError(t, auth.LinkGoogleEmail(ctx, "bob", "x@example.com"))
-	err := auth.LinkGoogleEmail(ctx, "alice", "X@example.com")
-	require.ErrorIs(t, err, service.ErrEmailTaken)
-}
-
 func TestGoogle_EmptySubIsInvalidToken(t *testing.T) {
-	auth, invites, fake, st := newGoogleAuth(t)
+	auth, invites, fake, _ := newGoogleAuth(t)
 	ctx := context.Background()
-	seedLegacyUsers(t, st, "alice", "bob")
 	fake.Set("t", service.GoogleIdentity{Sub: ""})
 
 	_, err := auth.LoginWithGoogle(ctx, "t")
 	require.ErrorIs(t, err, service.ErrInvalidToken)
 	_, err = auth.RegisterWithGoogle(ctx, "t", "carol", newInvite(t, invites, false))
 	require.ErrorIs(t, err, service.ErrInvalidToken)
-}
-
-func TestLinkGoogleEmail_RelinkBeforeFirstSignIn(t *testing.T) {
-	auth, _, fake, st := newGoogleAuth(t)
-	ctx := context.Background()
-	seedLegacyUsers(t, st, "alice")
-	require.NoError(t, auth.LinkGoogleEmail(ctx, "alice", "wrong@example.com"))
-	require.NoError(t, auth.LinkGoogleEmail(ctx, "alice", "right@example.com"))
-	fake.Set("t", service.GoogleIdentity{Sub: "s1", Email: "right@example.com", EmailVerified: true})
-
-	sess, err := auth.LoginWithGoogle(ctx, "t")
-	require.NoError(t, err)
-	assert.Equal(t, "alice", sess.Claims.Username)
-}
-
-func TestLinkGoogleEmail_TrimsEmail(t *testing.T) {
-	auth, _, fake, st := newGoogleAuth(t)
-	ctx := context.Background()
-	seedLegacyUsers(t, st, "alice")
-	require.NoError(t, auth.LinkGoogleEmail(ctx, "alice", "  Alice@Example.com "))
-	fake.Set("t", service.GoogleIdentity{Sub: "s1", Email: "alice@example.com", EmailVerified: true})
-
-	sess, err := auth.LoginWithGoogle(ctx, "t")
-	require.NoError(t, err)
-	assert.Equal(t, "alice", sess.Claims.Username)
-}
-
-func TestLinkGoogleEmail_BlankEmail(t *testing.T) {
-	auth, _, _, st := newGoogleAuth(t)
-	seedLegacyUsers(t, st, "alice")
-	err := auth.LinkGoogleEmail(context.Background(), "alice", "  ")
-	require.ErrorIs(t, err, service.ErrInvalidEmail)
 }

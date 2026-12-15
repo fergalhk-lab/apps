@@ -35,5 +35,5 @@ func (f *FakeGoogleVerifier) Verify(_ context.Context, token string) (service.Go
 	if token == "invalid" {
 		return service.GoogleIdentity{}, errors.New("invalid google token")
 	}
-	return service.GoogleIdentity{Sub: "sub-" + token, Email: token + "@example.com", EmailVerified: true}, nil
+	return service.GoogleIdentity{Sub: "sub-" + token, Email: token + "@example.com"}, nil
 }
