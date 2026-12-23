@@ -1,7 +1,7 @@
 // frontend/src/pages/Login.tsx
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api } from '@/api'
+import { api, errorMessage } from '@/api'
 import { loadGoogleIdentity, renderGoogleButton } from '@/lib/googleIdentity'
 import { authPage } from '@/lib/utils'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -24,7 +24,7 @@ export default function Login() {
           navigate('/')
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Sign in failed')
+        setError(errorMessage(err, 'Sign in failed'))
       }
     }
 
@@ -34,7 +34,7 @@ export default function Login() {
         if (cancelled || !buttonRef.current) return
         renderGoogleButton(buttonRef.current, googleClientId, onCredential)
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Could not load Google sign-in')
+        if (!cancelled) setError(errorMessage(err, 'Could not load Google sign-in'))
       }
     }
 

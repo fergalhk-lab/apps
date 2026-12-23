@@ -256,11 +256,14 @@ func TestGetGroup_MembersCarryUsernames(t *testing.T) {
 }
 
 func TestGetGroup_UnknownMemberFallsBackToID(t *testing.T) {
-	auth, invites, groups := setupGroupTest(t)
+	st := newTestStore(t)
+	auth := service.NewAuthService(st, testutil.NewFakeGoogleVerifier(), "secret", testAuthExpiry, zaptest.NewLogger(t))
+	invites := service.NewInviteService(st, zaptest.NewLogger(t))
+	groups := service.NewGroupService(st, zaptest.NewLogger(t))
 	registerUser(t, auth, invites, "alice")
 	raw, err := json.Marshal(domain.Group{Name: "Old", Currency: "EUR", Members: []string{"ghost-id"}, Events: []domain.Event{}})
 	require.NoError(t, err)
-	require.NoError(t, auth.Store().ForceWriteObject(context.Background(), "groups/g1.json", raw))
+	require.NoError(t, st.ForceWriteObject(context.Background(), "groups/g1.json", raw))
 
 	detail, err := groups.GetGroup(context.Background(), "g1")
 	require.NoError(t, err)

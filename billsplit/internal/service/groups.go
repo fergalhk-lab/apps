@@ -6,13 +6,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"sync"
 
 	"github.com/fergalhk-lab/apps/billsplit/internal/domain"
 	"github.com/fergalhk-lab/apps/billsplit/internal/domain/money"
 	"github.com/fergalhk-lab/apps/billsplit/internal/store"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
+	"golang.org/x/sync/errgroup"
 )
+
+// errUsersMissing is returned when an update needs users.json and it is absent.
+var errUsersMissing = errors.New("users.json not found")
 
 var ErrUnknownMembers = errors.New("one or more members not found")
 var ErrDuplicateMembers = errors.New("duplicate members")
@@ -45,7 +51,7 @@ func NewGroupService(s store.Store, logger *zap.Logger) *GroupService {
 }
 
 func (gs *GroupService) CreateGroup(ctx context.Context, creatorID, name, currency string, otherMemberIDs []string) (string, error) {
-	if money.New(0, currency).Validate() != nil {
+	if !money.ValidCurrency(currency) {
 		return "", fmt.Errorf("%w %q", ErrInvalidCurrency, currency)
 	}
 
@@ -84,17 +90,15 @@ func (gs *GroupService) CreateGroup(ctx context.Context, creatorID, name, curren
 	// Add groupID to all members in users.json
 	if err := withRetry(ctx, gs.store, usersKey, gs.logger, func(raw []byte) ([]byte, error) {
 		if raw == nil {
-			return nil, errors.New("users.json not found")
+			return nil, errUsersMissing
 		}
-		var ud domain.UsersData
-		if err := json.Unmarshal(raw, &ud); err != nil {
+		ud, err := decodeUsers(raw)
+		if err != nil {
 			return nil, err
 		}
 		for i := range ud.Users {
-			for _, m := range allMembers {
-				if ud.Users[i].ID == m {
-					ud.Users[i].GroupIDs = append(ud.Users[i].GroupIDs, groupID)
-				}
+			if slices.Contains(allMembers, ud.Users[i].ID) {
+				ud.Users[i].GroupIDs = append(ud.Users[i].GroupIDs, groupID)
 			}
 		}
 		return json.Marshal(ud)
@@ -105,57 +109,76 @@ func (gs *GroupService) CreateGroup(ctx context.Context, creatorID, name, curren
 	return groupID, nil
 }
 
+// listGroupsConcurrency limits how many groups ListGroups reads at once.
+const listGroupsConcurrency = 8
+
 func (gs *GroupService) ListGroups(ctx context.Context, userID string) ([]GroupSummary, error) {
-	data, _, err := gs.store.ReadObject(ctx, usersKey)
+	ud, err := readUsers(ctx, gs.store)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	var ud domain.UsersData
-	if err := json.Unmarshal(data, &ud); err != nil {
-		return nil, err
-	}
 
 	var groupIDs []string
-	for _, u := range ud.Users {
-		if u.ID == userID {
-			groupIDs = u.GroupIDs
-			break
-		}
+	if i := findUser(ud, userID); i >= 0 {
+		groupIDs = ud.Users[i].GroupIDs
 	}
 
-	summaries := make([]GroupSummary, 0, len(groupIDs))
-	for _, id := range groupIDs {
-		g, err := gs.readGroup(ctx, id)
-		if err != nil {
-			gs.logger.Warn("cannot read group, skipping", zap.String("group_id", id), zap.Error(err))
-			continue
-		}
-		balances, err := domain.ComputeBalances(g)
-		if err != nil {
-			gs.logger.Warn("cannot compute balances, skipping", zap.String("group_id", id), zap.Error(err))
-			continue
-		}
-		summaries = append(summaries, GroupSummary{
-			ID:         id,
-			Name:       g.Name,
-			Currency:   g.Currency,
-			NetBalance: balances[userID],
+	// Each goroutine writes only its own slot, so the order of groupIDs is kept.
+	// A nil slot marks a group that was skipped.
+	found := make([]*GroupSummary, len(groupIDs))
+	var eg errgroup.Group
+	eg.SetLimit(listGroupsConcurrency)
+	for i, id := range groupIDs {
+		eg.Go(func() error {
+			g, err := readGroup(ctx, gs.store, id)
+			if err != nil {
+				gs.logger.Warn("cannot read group, skipping", zap.String("group_id", id), zap.Error(err))
+				return nil
+			}
+			balances, err := domain.ComputeBalances(g)
+			if err != nil {
+				gs.logger.Warn("cannot compute balances, skipping", zap.String("group_id", id), zap.Error(err))
+				return nil
+			}
+			found[i] = &GroupSummary{
+				ID:         id,
+				Name:       g.Name,
+				Currency:   g.Currency,
+				NetBalance: balances[userID],
+			}
+			return nil
 		})
+	}
+	_ = eg.Wait() // The goroutines never return an error.
+
+	summaries := make([]GroupSummary, 0, len(groupIDs))
+	for _, s := range found {
+		if s != nil {
+			summaries = append(summaries, *s)
+		}
 	}
 	return summaries, nil
 }
 
 func (gs *GroupService) GetGroup(ctx context.Context, groupID string) (*GroupDetail, error) {
-	g, err := gs.readGroup(ctx, groupID)
-	if err != nil {
-		return nil, err
+	var (
+		g                  domain.Group
+		ud                 domain.UsersData
+		groupErr, usersErr error
+		wg                 sync.WaitGroup
+	)
+	wg.Go(func() { g, groupErr = readGroup(ctx, gs.store, groupID) })
+	wg.Go(func() { ud, usersErr = readUsers(ctx, gs.store) })
+	wg.Wait()
+	// The group error comes first, so a missing group is reported as such.
+	if groupErr != nil {
+		return nil, groupErr
 	}
-	members, err := gs.resolveMembers(ctx, g.Members)
-	if err != nil {
-		return nil, err
+	if usersErr != nil {
+		return nil, usersErr
 	}
 	balances, err := domain.ComputeBalances(g)
 	if err != nil {
@@ -164,7 +187,7 @@ func (gs *GroupService) GetGroup(ctx context.Context, groupID string) (*GroupDet
 	return &GroupDetail{
 		ID:          groupID,
 		Name:        g.Name,
-		Members:     members,
+		Members:     resolveMembers(ud, g.Members),
 		Currency:    g.Currency,
 		Balances:    balances,
 		Settlements: domain.ComputeSettlements(balances),
@@ -173,7 +196,7 @@ func (gs *GroupService) GetGroup(ctx context.Context, groupID string) (*GroupDet
 
 func (gs *GroupService) LeaveGroup(ctx context.Context, groupID, userID string) error {
 	// Check balance is zero
-	g, err := gs.readGroup(ctx, groupID)
+	g, err := readGroup(ctx, gs.store, groupID)
 	if err != nil {
 		return err
 	}
@@ -187,8 +210,11 @@ func (gs *GroupService) LeaveGroup(ctx context.Context, groupID, userID string) 
 
 	// Remove groupID from user's record
 	return withRetry(ctx, gs.store, usersKey, gs.logger, func(raw []byte) ([]byte, error) {
-		var ud domain.UsersData
-		if err := json.Unmarshal(raw, &ud); err != nil {
+		if raw == nil {
+			return nil, errUsersMissing
+		}
+		ud, err := decodeUsers(raw)
+		if err != nil {
 			return nil, err
 		}
 		for i := range ud.Users {
@@ -204,7 +230,7 @@ func (gs *GroupService) LeaveGroup(ctx context.Context, groupID, userID string) 
 }
 
 func (gs *GroupService) DeleteGroup(ctx context.Context, groupID string) error {
-	g, err := gs.readGroup(ctx, groupID)
+	g, err := readGroup(ctx, gs.store, groupID)
 	if err != nil {
 		return err
 	}
@@ -221,8 +247,11 @@ func (gs *GroupService) DeleteGroup(ctx context.Context, groupID string) error {
 	// Soft delete: remove the group ID from all members in users.json but leave
 	// the group object in S3. This preserves the transaction history if needed.
 	return withRetry(ctx, gs.store, usersKey, gs.logger, func(raw []byte) ([]byte, error) {
-		var ud domain.UsersData
-		if err := json.Unmarshal(raw, &ud); err != nil {
+		if raw == nil {
+			return nil, errUsersMissing
+		}
+		ud, err := decodeUsers(raw)
+		if err != nil {
 			return nil, err
 		}
 		for i := range ud.Users {
@@ -235,30 +264,14 @@ func (gs *GroupService) DeleteGroup(ctx context.Context, groupID string) error {
 	})
 }
 
+// ReadGroup returns the stored group with that ID.
 func (gs *GroupService) ReadGroup(ctx context.Context, groupID string) (domain.Group, error) {
-	return gs.readGroup(ctx, groupID)
-}
-
-func (gs *GroupService) readGroup(ctx context.Context, groupID string) (domain.Group, error) {
-	data, _, err := gs.store.ReadObject(ctx, groupKey(groupID))
-	if err != nil {
-		return domain.Group{}, err
-	}
-	var g domain.Group
-	return g, json.Unmarshal(data, &g)
+	return readGroup(ctx, gs.store, groupID)
 }
 
 // resolveMembers pairs each member ID with its username, keeping the order of
 // ids. An ID with no user record is used as its own username.
-func (gs *GroupService) resolveMembers(ctx context.Context, ids []string) ([]domain.Member, error) {
-	data, _, err := gs.store.ReadObject(ctx, usersKey)
-	if err != nil {
-		return nil, err
-	}
-	var ud domain.UsersData
-	if err := json.Unmarshal(data, &ud); err != nil {
-		return nil, err
-	}
+func resolveMembers(ud domain.UsersData, ids []string) []domain.Member {
 	usernames := make(map[string]string, len(ud.Users))
 	for _, u := range ud.Users {
 		usernames[u.ID] = u.Username
@@ -271,19 +284,15 @@ func (gs *GroupService) resolveMembers(ctx context.Context, ids []string) ([]dom
 		}
 		members[i] = domain.Member{ID: id, Username: username}
 	}
-	return members, nil
+	return members
 }
 
 func (gs *GroupService) validateMembersExist(ctx context.Context, members []string) error {
-	data, _, err := gs.store.ReadObject(ctx, usersKey)
+	ud, err := readUsers(ctx, gs.store)
 	if errors.Is(err, store.ErrNotFound) {
 		return ErrUnknownMembers
 	}
 	if err != nil {
-		return err
-	}
-	var ud domain.UsersData
-	if err := json.Unmarshal(data, &ud); err != nil {
 		return err
 	}
 	known := make(map[string]struct{}, len(ud.Users))

@@ -5,10 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 
-	"github.com/fergalhk-lab/apps/billsplit/internal/domain"
 	"github.com/fergalhk-lab/apps/billsplit/internal/store"
 	"go.uber.org/zap"
 )
@@ -40,11 +38,11 @@ func (ps *PreferencesService) SetPreferences(ctx context.Context, userID string,
 		if data == nil {
 			return nil, ErrUserNotFound
 		}
-		var ud domain.UsersData
-		if err := json.Unmarshal(data, &ud); err != nil {
-			return nil, fmt.Errorf("corrupt users data: %w", err)
+		ud, err := decodeUsers(data)
+		if err != nil {
+			return nil, err
 		}
-		i := slices.IndexFunc(ud.Users, func(u domain.User) bool { return u.ID == userID })
+		i := findUser(ud, userID)
 		if i < 0 {
 			return nil, ErrUserNotFound
 		}

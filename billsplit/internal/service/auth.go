@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -63,16 +64,12 @@ func NewAuthService(s store.Store, verifier GoogleTokenVerifier, jwtSecret strin
 
 // ListUsers returns a summary of every registered user.
 func (a *AuthService) ListUsers(ctx context.Context) ([]domain.UserSummary, error) {
-	data, _, err := a.store.ReadObject(ctx, usersKey)
+	ud, err := readUsers(ctx, a.store)
 	if errors.Is(err, store.ErrNotFound) {
 		return []domain.UserSummary{}, nil
 	}
 	if err != nil {
 		return nil, err
-	}
-	var ud domain.UsersData
-	if err := json.Unmarshal(data, &ud); err != nil {
-		return nil, fmt.Errorf("corrupt users data: %w", err)
 	}
 	result := make([]domain.UserSummary, len(ud.Users))
 	for i, u := range ud.Users {
@@ -103,9 +100,6 @@ func (a *AuthService) VerifyToken(tokenStr string) (Claims, error) {
 	return Claims{UserID: userID, Username: username}, nil
 }
 
-// Store returns the underlying store for use by other services.
-func (a *AuthService) Store() store.Store { return a.store }
-
 // issueToken mints a signed JWT for c and reports the lifetime stamped into it.
 func (a *AuthService) issueToken(c Claims) (Session, error) {
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
@@ -118,35 +112,6 @@ func (a *AuthService) issueToken(c Claims) (Session, error) {
 		return Session{}, err
 	}
 	return Session{Token: signed, ExpiresIn: a.expiry, Claims: c}, nil
-}
-
-func (a *AuthService) unmarshalOrEmpty(data []byte) (domain.UsersData, error) {
-	if data == nil {
-		return domain.UsersData{}, nil
-	}
-	var ud domain.UsersData
-	if err := json.Unmarshal(data, &ud); err != nil {
-		return domain.UsersData{}, fmt.Errorf("corrupt users data: %w", err)
-	}
-	return ud, nil
-}
-
-func (a *AuthService) hasValidInvite(ud domain.UsersData, code string) bool {
-	for _, inv := range ud.Invites {
-		if inv.Code == code && !inv.Used {
-			return true
-		}
-	}
-	return false
-}
-
-func (a *AuthService) inviteIsAdmin(ud domain.UsersData, code string) bool {
-	for _, inv := range ud.Invites {
-		if inv.Code == code {
-			return inv.IsAdmin
-		}
-	}
-	return false
 }
 
 func (a *AuthService) verify(ctx context.Context, idToken string) (GoogleIdentity, error) {
@@ -171,14 +136,10 @@ func (a *AuthService) LoginWithGoogle(ctx context.Context, idToken string) (Sess
 		return Session{}, err
 	}
 
-	data, _, err := a.store.ReadObject(ctx, usersKey)
+	ud, err := readUsers(ctx, a.store)
 	if errors.Is(err, store.ErrNotFound) {
 		return Session{}, ErrNotRegistered
 	}
-	if err != nil {
-		return Session{}, err
-	}
-	ud, err := a.unmarshalOrEmpty(data)
 	if err != nil {
 		return Session{}, err
 	}
@@ -208,11 +169,14 @@ func (a *AuthService) RegisterWithGoogle(ctx context.Context, idToken, username,
 
 	var claims Claims
 	err = withRetry(ctx, a.store, usersKey, a.logger, func(data []byte) ([]byte, error) {
-		ud, err := a.unmarshalOrEmpty(data)
+		ud, err := decodeUsers(data)
 		if err != nil {
 			return nil, err
 		}
-		if !a.hasValidInvite(ud, inviteCode) {
+		invite := slices.IndexFunc(ud.Invites, func(inv domain.Invite) bool {
+			return inv.Code == inviteCode && !inv.Used
+		})
+		if invite < 0 {
 			return nil, ErrInvalidInvite
 		}
 		for _, u := range ud.Users {
@@ -223,17 +187,12 @@ func (a *AuthService) RegisterWithGoogle(ctx context.Context, idToken, username,
 				return nil, ErrGoogleAccountTaken
 			}
 		}
-		isAdmin := a.inviteIsAdmin(ud, inviteCode)
-		for i := range ud.Invites {
-			if ud.Invites[i].Code == inviteCode {
-				ud.Invites[i].Used = true
-			}
-		}
+		ud.Invites[invite].Used = true
 		u := domain.User{
 			ID:          uuid.New().String(),
 			Username:    username,
 			GroupIDs:    []string{},
-			IsAdmin:     isAdmin,
+			IsAdmin:     ud.Invites[invite].IsAdmin,
 			GoogleSub:   id.Sub,
 			GoogleEmail: id.Email,
 		}

@@ -4,53 +4,19 @@ import (
 	"context"
 	"testing"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/service/s3"
 	localstore "github.com/fergalhk-lab/apps/billsplit/internal/store"
 	"github.com/fergalhk-lab/apps/billsplit/internal/testutil"
 	"github.com/stretchr/testify/require"
 )
 
-func newTestStore(t *testing.T) localstore.Store {
-	t.Helper()
-	s3srv := testutil.StartS3(t)
-	ctx := context.Background()
-
-	cfg, err := awsconfig.LoadDefaultConfig(ctx,
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(aws.CredentialsProviderFunc(
-			func(ctx context.Context) (aws.Credentials, error) {
-				return aws.Credentials{
-					AccessKeyID:     s3srv.AccessKey,
-					SecretAccessKey: s3srv.SecretKey,
-				}, nil
-			},
-		)),
-		awsconfig.WithEndpointResolverWithOptions(aws.EndpointResolverWithOptionsFunc(
-			func(service, region string, _ ...interface{}) (aws.Endpoint, error) {
-				return aws.Endpoint{URL: s3srv.Endpoint, HostnameImmutable: true}, nil
-			},
-		)),
-	)
-	require.NoError(t, err, "aws config: %v", err)
-
-	client := s3.NewFromConfig(cfg, func(o *s3.Options) { o.UsePathStyle = true })
-	bucket := "test-bucket"
-	_, err = client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)})
-	require.NoError(t, err, "create bucket: %v", err)
-
-	return localstore.NewS3Store(client, bucket)
-}
-
 func TestReadObject_NotFound(t *testing.T) {
-	s := newTestStore(t)
+	s := testutil.NewTestStore(t)
 	_, _, err := s.ReadObject(context.Background(), "missing.json")
 	require.ErrorIs(t, err, localstore.ErrNotFound)
 }
 
 func TestWriteAndRead(t *testing.T) {
-	s := newTestStore(t)
+	s := testutil.NewTestStore(t)
 	ctx := context.Background()
 	data := []byte(`{"hello":"world"}`)
 
@@ -64,7 +30,7 @@ func TestWriteAndRead(t *testing.T) {
 }
 
 func TestConditionalUpdate(t *testing.T) {
-	s := newTestStore(t)
+	s := testutil.NewTestStore(t)
 	ctx := context.Background()
 
 	err := s.WriteObject(ctx, "obj.json", []byte(`{"v":1}`), "")
@@ -76,7 +42,7 @@ func TestConditionalUpdate(t *testing.T) {
 }
 
 func TestConflictOnStaleETag(t *testing.T) {
-	s := newTestStore(t)
+	s := testutil.NewTestStore(t)
 	ctx := context.Background()
 
 	err := s.WriteObject(ctx, "obj.json", []byte(`{"v":1}`), "")
@@ -94,7 +60,7 @@ func TestConflictOnStaleETag(t *testing.T) {
 }
 
 func TestForceWriteObject(t *testing.T) {
-	s := newTestStore(t)
+	s := testutil.NewTestStore(t)
 	ctx := context.Background()
 
 	// Works when object does not exist.
@@ -111,7 +77,7 @@ func TestForceWriteObject(t *testing.T) {
 }
 
 func TestCreateIfNotExists_FailsIfExists(t *testing.T) {
-	s := newTestStore(t)
+	s := testutil.NewTestStore(t)
 	ctx := context.Background()
 
 	err := s.WriteObject(ctx, "obj.json", []byte(`{"v":1}`), "")

@@ -22,7 +22,6 @@ import (
 	"github.com/fergalhk-lab/apps/billsplit/internal/inference"
 	"github.com/fergalhk-lab/apps/billsplit/internal/middleware"
 	"github.com/fergalhk-lab/apps/billsplit/internal/service"
-	localstore "github.com/fergalhk-lab/apps/billsplit/internal/store"
 	"go.uber.org/zap"
 )
 
@@ -50,12 +49,10 @@ func main() {
 	}
 	defer logger.Sync() //nolint:errcheck
 
-	s3Client, err := dependencies.NewS3Client(context.Background())
+	store, err := dependencies.NewStore(context.Background(), cfg)
 	if err != nil {
-		log.Fatalf("s3 client: %v", err)
+		log.Fatalf("%v", err)
 	}
-
-	store := localstore.NewS3Store(s3Client, cfg.S3Bucket)
 
 	svc := handler.Services{
 		Auth:        service.NewAuthService(store, googleauth.NewVerifier(context.Background(), cfg.GoogleClientID), cfg.JWTSecret, cfg.AuthExpiry, logger),
@@ -63,13 +60,13 @@ func main() {
 		Expenses:    service.NewExpenseService(store, cfg.DedupLookback, logger),
 		Settlements: service.NewSettlementService(store, logger),
 		Invites:     service.NewInviteService(store, logger),
-		FXRates:     fxrates.NewCache(store, logger),
+		FXRates:     fxrates.NewCache(store),
 		Preferences: service.NewPreferencesService(store, logger),
-		AuthZ:       service.NewAuthZService(store, logger),
+		AuthZ:       service.NewAuthZService(store),
 		Users:       service.NewUserService(store, logger),
 	}
 	if cfg.DeepSeekAPIKey != "" {
-		svc.Inference = inference.NewDeepSeek(cfg.DeepSeekAPIKey, cfg.DeepSeekBaseURL, cfg.DeepSeekModel, nil)
+		svc.Inference = inference.NewDeepSeek(cfg.DeepSeekAPIKey, cfg.DeepSeekBaseURL, cfg.DeepSeekModel)
 	} else {
 		logger.Info("DEEPSEEK_API_KEY is not set; expense image inference is disabled")
 	}

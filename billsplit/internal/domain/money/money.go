@@ -43,10 +43,15 @@ func Exponent(currency string) int {
 	}
 }
 
+// ValidCurrency reports whether code is three upper-case letters.
+func ValidCurrency(code string) bool {
+	return currencyPattern.MatchString(code)
+}
+
 // Validate checks that the currency is three upper-case letters and that JSON
 // clients can represent the amount exactly.
 func (m Money) Validate() error {
-	if !currencyPattern.MatchString(m.Currency) {
+	if !ValidCurrency(m.Currency) {
 		return fmt.Errorf("invalid currency code %q", m.Currency)
 	}
 	if m.Amount > maxExact || m.Amount < -maxExact {

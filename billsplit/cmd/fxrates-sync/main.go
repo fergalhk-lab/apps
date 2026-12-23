@@ -14,7 +14,6 @@ import (
 	"github.com/fergalhk-lab/apps/billsplit/internal/dependencies"
 	"github.com/fergalhk-lab/apps/billsplit/internal/fxrates"
 	"github.com/fergalhk-lab/apps/billsplit/internal/fxrates/provider"
-	localstore "github.com/fergalhk-lab/apps/billsplit/internal/store"
 )
 
 const apiURL = "https://open.er-api.com/v6/latest/USD"
@@ -25,13 +24,11 @@ func main() {
 		log.Fatalf("config: %v", err)
 	}
 
-	s3Client, err := dependencies.NewS3Client(context.Background())
-	if err != nil {
-		log.Fatalf("s3 client: %v", err)
-	}
-
-	st := localstore.NewS3Store(s3Client, cfg.S3Bucket)
 	ctx := context.Background()
+	st, err := dependencies.NewStore(ctx, cfg)
+	if err != nil {
+		log.Fatalf("%v", err)
+	}
 
 	resp, err := http.Get(apiURL)
 	if err != nil {

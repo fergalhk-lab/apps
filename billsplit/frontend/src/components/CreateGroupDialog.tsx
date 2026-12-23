@@ -1,6 +1,7 @@
 // frontend/src/components/CreateGroupDialog.tsx
 import { useState, useEffect, useId } from 'react'
-import { api, type UserSummary } from '@/api'
+import { api, errorMessage, type UserSummary } from '@/api'
+import { useCurrencies } from '@/lib/useCurrencies'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -33,7 +34,8 @@ interface Props {
 export default function CreateGroupDialog({ currentUserId, onClose, onCreated }: Props) {
   const [name, setName] = useState('')
   const [currency, setCurrency] = useState('GBP')
-  const [currencies, setCurrencies] = useState<string[]>([])
+  // The list is empty until it loads, or if the load fails. The form then shows a text input.
+  const currencies = useCurrencies()
   const [availableUsers, setAvailableUsers] = useState<UserSummary[]>([])
   const [selectedMembers, setSelectedMembers] = useState<UserSummary[]>([])
   const [error, setError] = useState('')
@@ -43,14 +45,8 @@ export default function CreateGroupDialog({ currentUserId, onClose, onCreated }:
   useEffect(() => {
     api.getUsers()
       .then(res => setAvailableUsers((res.users ?? []).filter(u => u.id !== currentUserId)))
-      .catch(err => setError(err instanceof Error ? err.message : 'Failed to load users'))
+      .catch(err => setError(errorMessage(err, 'Failed to load users')))
   }, [currentUserId])
-
-  useEffect(() => {
-    api.getCurrencies()
-      .then(res => setCurrencies(Object.keys(res.rates).sort()))
-      .catch(() => {/* silently fall back to typed input */})
-  }, [])
 
   function toggleMember(user: UserSummary) {
     setSelectedMembers(prev =>
@@ -73,7 +69,7 @@ export default function CreateGroupDialog({ currentUserId, onClose, onCreated }:
       const group = await api.createGroup(name, currency, selectedMembers.map(u => u.id))
       onCreated(group.id)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create group')
+      setError(errorMessage(err, 'Failed to create group'))
     } finally {
       setPending(false)
     }

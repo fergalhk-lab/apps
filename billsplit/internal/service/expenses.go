@@ -42,21 +42,14 @@ func NewExpenseService(s store.Store, dedupLookback time.Duration, logger *zap.L
 func (es *ExpenseService) AddExpense(ctx context.Context, groupID, createdBy, description, paidBy string, amount money.Money, splits map[string]money.Money, originalExpense *money.Money) (string, error) {
 	eventID := uuid.New().String()
 	return eventID, withRetry(ctx, es.store, groupKey(groupID), es.logger, func(data []byte) ([]byte, error) {
-		if data == nil {
-			return nil, store.ErrNotFound
-		}
-		var g domain.Group
-		if err := json.Unmarshal(data, &g); err != nil {
+		g, err := decodeGroup(data)
+		if err != nil {
 			return nil, err
 		}
-		memberSet := make(map[string]struct{}, len(g.Members))
-		for _, m := range g.Members {
-			memberSet[m] = struct{}{}
-		}
-		if _, ok := memberSet[createdBy]; !ok {
+		if !slices.Contains(g.Members, createdBy) {
 			return nil, fmt.Errorf("user is not a member of this group")
 		}
-		if _, ok := memberSet[paidBy]; !ok {
+		if !slices.Contains(g.Members, paidBy) {
 			return nil, fmt.Errorf("paidBy must be a group member")
 		}
 		if amount.Currency != g.Currency {
@@ -109,11 +102,8 @@ func hasDuplicate(events []domain.Event, since time.Time, description string, en
 func (es *ExpenseService) CancelExpense(ctx context.Context, groupID, cancelledBy, eventID string) error {
 	reversalID := uuid.New().String()
 	return withRetry(ctx, es.store, groupKey(groupID), es.logger, func(data []byte) ([]byte, error) {
-		if data == nil {
-			return nil, store.ErrNotFound
-		}
-		var g domain.Group
-		if err := json.Unmarshal(data, &g); err != nil {
+		g, err := decodeGroup(data)
+		if err != nil {
 			return nil, err
 		}
 		i := slices.IndexFunc(g.Events, func(e domain.Event) bool {
@@ -172,12 +162,8 @@ func omitReversed(events []domain.Event) []domain.Event {
 // before pagination so that pages stay full and total matches what callers see.
 // Balances are unaffected: domain.ComputeBalances still replays reversals.
 func (es *ExpenseService) ListEvents(ctx context.Context, groupID string, limit, offset int, includeReversed bool) ([]domain.Event, int, error) {
-	data, _, err := es.store.ReadObject(ctx, groupKey(groupID))
+	g, err := readGroup(ctx, es.store, groupID)
 	if err != nil {
-		return nil, 0, err
-	}
-	var g domain.Group
-	if err := json.Unmarshal(data, &g); err != nil {
 		return nil, 0, err
 	}
 
@@ -186,19 +172,12 @@ func (es *ExpenseService) ListEvents(ctx context.Context, groupID string, limit,
 		events = omitReversed(events)
 	}
 
-	// reverse for newest-first
-	reversed := make([]domain.Event, len(events))
-	for i, e := range events {
-		reversed[len(events)-1-i] = e
-	}
+	// Newest first. Nothing else holds this slice, so reverse it in place.
+	slices.Reverse(events)
 
-	total := len(reversed)
+	total := len(events)
 	if offset >= total {
 		return []domain.Event{}, total, nil
 	}
-	end := offset + limit
-	if end > total {
-		end = total
-	}
-	return reversed[offset:end], total, nil
+	return events[offset:min(offset+limit, total)], total, nil
 }

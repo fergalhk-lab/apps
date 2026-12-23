@@ -38,13 +38,14 @@ type DeepSeek struct {
 	httpClient *http.Client
 }
 
-// NewDeepSeek returns a DeepSeek client.
-// httpClient nil means a client with a 45 second timeout.
-func NewDeepSeek(apiKey, baseURL, model string, httpClient *http.Client) *DeepSeek {
-	if httpClient == nil {
-		httpClient = &http.Client{Timeout: defaultTimeout}
+// NewDeepSeek returns a DeepSeek client with a 45 second timeout.
+func NewDeepSeek(apiKey, baseURL, model string) *DeepSeek {
+	return &DeepSeek{
+		apiKey:     apiKey,
+		baseURL:    strings.TrimRight(baseURL, "/"),
+		model:      model,
+		httpClient: &http.Client{Timeout: defaultTimeout},
 	}
-	return &DeepSeek{apiKey: apiKey, baseURL: strings.TrimRight(baseURL, "/"), model: model, httpClient: httpClient}
 }
 
 type chatRequest struct {

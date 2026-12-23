@@ -2,9 +2,9 @@ import { useState, useEffect, useRef } from 'react'
 import { useParams, useOutletContext, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
-import { api, type Group, type GroupEvent, type Settlement } from '@/api'
+import { api, errorMessage, type Group, type GroupEvent, type Settlement } from '@/api'
 import { memberName } from '@/lib/members'
-import { formatMoney, formatSigned } from '@/lib/money'
+import { balanceClass, formatMoney, formatSigned } from '@/lib/money'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -34,7 +34,7 @@ function ArrowTo() {
 }
 
 function GroupPage({ groupId }: { groupId: string }) {
-  const { reloadGroups, userId } = useOutletContext<ShellContext>()
+  const { reloadGroups, reloadGroupsOnly, userId } = useOutletContext<ShellContext>()
   const [group, setGroup] = useState<Group | null>(null)
   const [groupError, setGroupError] = useState<string | null>(null)
   const [events, setEvents] = useState<GroupEvent[]>([])
@@ -43,8 +43,8 @@ function GroupPage({ groupId }: { groupId: string }) {
   const [offset, setOffset] = useState(0)
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [showExpense, setShowExpense] = useState(false)
-  const [showSettlement, setShowSettlement] = useState(false)
-  const [settlementPrefill, setSettlementPrefill] = useState<Settlement | null>(null)
+  // Null while the settlement modal is closed. The prefill is set when a suggested payment opens it.
+  const [settlementModal, setSettlementModal] = useState<{ prefill?: Settlement } | null>(null)
   const [expenseToCancel, setExpenseToCancel] = useState<GroupEvent | null>(null)
   const [confirmDeleteGroup, setConfirmDeleteGroup] = useState(false)
 
@@ -69,7 +69,7 @@ function GroupPage({ groupId }: { groupId: string }) {
       setGroup(g)
     } catch (err) {
       if (isOutdated()) return
-      const message = err instanceof Error ? err.message : 'Failed to load group'
+      const message = errorMessage(err, 'Failed to load group')
       setGroupError(message)
       toast.error(message)
     }
@@ -97,7 +97,7 @@ function GroupPage({ groupId }: { groupId: string }) {
     } catch (err) {
       if (isOutdated()) return
       setEventsStatus('failed')
-      toast.error(err instanceof Error ? err.message : 'Failed to load expenses')
+      toast.error(errorMessage(err, 'Failed to load expenses'))
     }
   }
 
@@ -118,16 +118,16 @@ function GroupPage({ groupId }: { groupId: string }) {
       await api.deleteExpense(groupId, eventId)
       loadGroup()
       loadEvents(offset)
-      reloadGroups()
+      reloadGroupsOnly()
     } catch (err) {
       if (!mounted.current) return
-      toast.error(err instanceof Error ? err.message : 'Failed to cancel expense')
+      toast.error(errorMessage(err, 'Failed to cancel expense'))
     }
   }
 
   function refresh() {
     load()
-    reloadGroups()
+    reloadGroupsOnly()
   }
 
   async function handleDeleteGroup() {
@@ -141,7 +141,7 @@ function GroupPage({ groupId }: { groupId: string }) {
       navigate('/groups')
     } catch (err) {
       if (!mounted.current) return
-      toast.error(err instanceof Error ? err.message : 'Failed to delete group')
+      toast.error(errorMessage(err, 'Failed to delete group'))
     }
   }
 
@@ -183,7 +183,7 @@ function GroupPage({ groupId }: { groupId: string }) {
         </div>
         <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0">
           <Button onClick={() => setShowExpense(true)}>+ Expense</Button>
-          <Button variant="outline" onClick={() => setShowSettlement(true)}>+ Settle</Button>
+          <Button variant="outline" onClick={() => setSettlementModal({})}>+ Settle</Button>
         </div>
       </div>
 
@@ -201,7 +201,7 @@ function GroupPage({ groupId }: { groupId: string }) {
               {Object.entries(group.balances ?? {}).sort(byName).map(([id, bal]) => (
                 <div key={id} className="flex justify-between items-center gap-3">
                   <span className="min-w-0 truncate text-sm">{nameOf(id)}</span>
-                  <span className={`shrink-0 whitespace-nowrap tabular-nums text-sm font-semibold ${bal.amount >= 0 ? 'text-positive' : 'text-negative'}`}>
+                  <span className={`shrink-0 whitespace-nowrap tabular-nums text-sm font-semibold ${balanceClass(bal)}`}>
                     {formatSigned(bal)}
                   </span>
                 </div>
@@ -232,7 +232,7 @@ function GroupPage({ groupId }: { groupId: string }) {
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={() => { setSettlementPrefill(s); setShowSettlement(true) }}
+                        onClick={() => setSettlementModal({ prefill: s })}
                       >
                         Pay
                       </Button>
@@ -407,14 +407,14 @@ function GroupPage({ groupId }: { groupId: string }) {
           onDuplicate={refresh}
         />
       )}
-      {showSettlement && (
+      {settlementModal && (
         <AddSettlementModal
           group={group}
-          onClose={() => { setShowSettlement(false); setSettlementPrefill(null) }}
-          onSaved={() => { setShowSettlement(false); setSettlementPrefill(null); refresh() }}
-          initialFrom={settlementPrefill?.from}
-          initialTo={settlementPrefill?.to}
-          initialAmount={settlementPrefill?.amount}
+          onClose={() => setSettlementModal(null)}
+          onSaved={() => { setSettlementModal(null); refresh() }}
+          initialFrom={settlementModal.prefill?.from}
+          initialTo={settlementModal.prefill?.to}
+          initialAmount={settlementModal.prefill?.amount}
         />
       )}
     </div>

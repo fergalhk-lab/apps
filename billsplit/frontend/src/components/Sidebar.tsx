@@ -3,8 +3,8 @@ import { type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Sun, Moon, Monitor, Plus, ChevronLeft, ChevronRight, LogOut, Star } from 'lucide-react'
 import { type Group } from '@/api'
-import { formatSigned } from '@/lib/money'
-import { cn, iconTarget } from '@/lib/utils'
+import { balanceClass, formatSigned } from '@/lib/money'
+import { cn, iconButton } from '@/lib/utils'
 import { useTheme } from '@/components/ThemeProvider'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
@@ -70,6 +70,17 @@ export function NavContent({
 
   const ThemeIcon = theme === 'light' ? Sun : theme === 'dark' ? Moon : Monitor
 
+  const themeToggle = (
+    <button
+      onClick={cycleTheme}
+      className={iconButton}
+      title={`Theme: ${theme}`}
+      aria-label={`Switch theme (current: ${theme})`}
+    >
+      <ThemeIcon className="h-4 w-4" />
+    </button>
+  )
+
   return (
     <>
       {/* Logo + header action */}
@@ -124,7 +135,7 @@ export function NavContent({
                     ? `Remove ${g.name} as favourite`
                     : `Set ${g.name} as favourite`
                 }
-                className={cn(iconTarget, 'ml-1 coarse:ml-0 rounded text-muted-foreground hover:text-foreground transition-colors')}
+                className={cn(iconButton, 'ml-1 coarse:ml-0')}
               >
                 <Star className="h-4 w-4" fill={g.id === favouriteGroupId ? 'currentColor' : 'none'} />
               </button>
@@ -134,11 +145,7 @@ export function NavContent({
                 className="flex-1 min-w-0 flex items-center justify-between pl-0 pr-4 py-2 coarse:min-h-11"
               >
                 <span className="truncate">{g.name}</span>
-                <span
-                  className={`text-xs font-medium tabular-nums ml-2 flex-shrink-0 ${
-                    g.netBalance.amount >= 0 ? 'text-positive' : 'text-negative'
-                  }`}
-                >
+                <span className={`text-xs font-medium tabular-nums ml-2 flex-shrink-0 ${balanceClass(g.netBalance)}`}>
                   {formatSigned(g.netBalance)}
                 </span>
               </Link>
@@ -236,18 +243,11 @@ export function NavContent({
             onClick={onLogout}
             title="Log out"
             aria-label="Log out"
-            className={cn(iconTarget, 'rounded text-muted-foreground hover:text-foreground transition-colors')}
+            className={iconButton}
           >
             <LogOut className="h-4 w-4" />
           </button>
-          <button
-            onClick={cycleTheme}
-            className={cn(iconTarget, 'rounded text-muted-foreground hover:text-foreground transition-colors')}
-            title={`Theme: ${theme}`}
-            aria-label={`Switch theme (current: ${theme})`}
-          >
-            <ThemeIcon className="h-4 w-4" />
-          </button>
+          {themeToggle}
         </div>
       ) : (
         <div className="pl-4 pr-2 coarse:pr-0.5 py-1.5 coarse:py-1 flex items-center gap-1">
@@ -258,14 +258,7 @@ export function NavContent({
             <LogOut className="mr-1.5 h-4 w-4" />
             Log out
           </Button>
-          <button
-            onClick={cycleTheme}
-            className={cn(iconTarget, 'rounded text-muted-foreground hover:text-foreground transition-colors')}
-            title={`Theme: ${theme}`}
-            aria-label={`Switch theme (current: ${theme})`}
-          >
-            <ThemeIcon className="h-4 w-4" />
-          </button>
+          {themeToggle}
         </div>
       )}
     </>
@@ -293,7 +286,7 @@ export default function Sidebar({ collapsed, onToggle, ...navProps }: SidebarPro
         headerAction={
           <button
             onClick={onToggle}
-            className={cn(iconTarget, 'rounded text-muted-foreground hover:text-foreground transition-colors')}
+            className={iconButton}
             title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             aria-expanded={!collapsed}
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}

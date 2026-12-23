@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { toast } from 'sonner'
-import { api, type UserSummary } from '@/api'
+import { api, errorMessage, type UserSummary } from '@/api'
 import { Badge } from '@/components/ui/badge'
 import {
   Dialog,
@@ -23,7 +23,7 @@ export default function ManageUsersDialog({ onClose }: Props) {
   useEffect(() => {
     api.getUsers()
       .then(res => setUsers(res.users ?? []))
-      .catch(err => setError(err instanceof Error ? err.message : 'Failed to load users'))
+      .catch(err => setError(errorMessage(err, 'Failed to load users')))
   }, [])
 
   // The row changes only after the server confirms, so a failure keeps the stored value.
@@ -33,7 +33,7 @@ export default function ManageUsersDialog({ onClose }: Props) {
       const permissions = await api.setUserPermissions(user.id, { ...user.permissions, invite })
       setUsers(prev => prev.map(u => (u.id === user.id ? { ...u, permissions } : u)))
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to update permissions')
+      toast.error(errorMessage(err, 'Failed to update permissions'))
     } finally {
       setPendingIds(prev => prev.filter(id => id !== user.id))
     }

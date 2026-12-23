@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/fergalhk-lab/apps/billsplit/internal/domain"
@@ -27,23 +28,14 @@ func NewSettlementService(s store.Store, logger *zap.Logger) *SettlementService 
 func (ss *SettlementService) AddSettlement(ctx context.Context, groupID, createdBy, from, to string, amount money.Money) error {
 	eventID := uuid.New().String()
 	return withRetry(ctx, ss.store, groupKey(groupID), ss.logger, func(data []byte) ([]byte, error) {
-		if data == nil {
-			return nil, store.ErrNotFound
-		}
-		var g domain.Group
-		if err := json.Unmarshal(data, &g); err != nil {
+		g, err := decodeGroup(data)
+		if err != nil {
 			return nil, err
 		}
-		memberSet := make(map[string]struct{}, len(g.Members))
-		for _, m := range g.Members {
-			memberSet[m] = struct{}{}
-		}
-		if _, ok := memberSet[createdBy]; !ok {
+		if !slices.Contains(g.Members, createdBy) {
 			return nil, fmt.Errorf("user is not a member of this group")
 		}
-		_, fromOk := memberSet[from]
-		_, toOk := memberSet[to]
-		if !fromOk || !toOk {
+		if !slices.Contains(g.Members, from) || !slices.Contains(g.Members, to) {
 			return nil, fmt.Errorf("from and to must be group members")
 		}
 		if from == to {

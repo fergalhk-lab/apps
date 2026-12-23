@@ -53,10 +53,10 @@ func newTestServices(t *testing.T, st store.Store) handler.Services {
 		Expenses:    service.NewExpenseService(st, time.Hour, zaptest.NewLogger(t)),
 		Settlements: service.NewSettlementService(st, zaptest.NewLogger(t)),
 		Invites:     service.NewInviteService(st, zaptest.NewLogger(t)),
-		AuthZ:       service.NewAuthZService(st, zaptest.NewLogger(t)),
+		AuthZ:       service.NewAuthZService(st),
 		Users:       service.NewUserService(st, zaptest.NewLogger(t)),
 		Preferences: service.NewPreferencesService(st, zaptest.NewLogger(t)),
-		FXRates:     fxrates.NewCache(st, zaptest.NewLogger(t)),
+		FXRates:     fxrates.NewCache(st),
 	}
 }
 

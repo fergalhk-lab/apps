@@ -1,6 +1,6 @@
 // frontend/src/pages/GroupIndex.tsx
 import { Link, useOutletContext } from 'react-router-dom'
-import { formatSigned } from '@/lib/money'
+import { balanceClass, formatSigned } from '@/lib/money'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { type ShellContext } from '@/components/AppShell'
@@ -38,7 +38,7 @@ export default function GroupIndex() {
                 <span
                   className={cn(
                     'shrink-0 whitespace-nowrap tabular-nums font-semibold',
-                    g.netBalance.amount >= 0 ? 'text-positive' : 'text-negative',
+                    balanceClass(g.netBalance),
                   )}
                 >
                   {formatSigned(g.netBalance)}

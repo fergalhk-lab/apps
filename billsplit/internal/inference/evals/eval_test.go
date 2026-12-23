@@ -58,7 +58,6 @@ func TestExpenseImageEvals(t *testing.T) {
 		deepSeekKey,
 		envOr("DEEPSEEK_BASE_URL", defaultAPIBaseURL),
 		envOr("DEEPSEEK_MODEL", defaultModel),
-		nil,
 	)
 
 	for _, name := range images {

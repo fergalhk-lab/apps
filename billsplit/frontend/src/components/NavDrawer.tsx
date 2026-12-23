@@ -4,7 +4,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { Menu, X } from 'lucide-react'
 import { NavContent, type NavProps } from '@/components/Sidebar'
 import { DialogOverlay } from '@/components/ui/dialog'
-import { cn, iconTarget } from '@/lib/utils'
+import { iconButton } from '@/lib/utils'
 
 // Tailwind's `md` breakpoint, where the docked sidebar replaces the drawer.
 const DOCKED_SIDEBAR_QUERY = '(min-width: 768px)'
@@ -25,7 +25,7 @@ export default function NavDrawer({ onNewGroup, onManageUsers, onManageFX, ...na
   return (
     <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
       <DialogPrimitive.Trigger
-        className={cn(iconTarget, 'text-muted-foreground hover:text-foreground transition-colors rounded')}
+        className={iconButton}
         aria-label="Open navigation"
       >
         <Menu className="h-5 w-5" />
@@ -55,7 +55,7 @@ export default function NavDrawer({ onNewGroup, onManageUsers, onManageFX, ...na
             }}
             headerAction={
               <DialogPrimitive.Close
-                className={cn(iconTarget, 'text-muted-foreground hover:text-foreground transition-colors rounded')}
+                className={iconButton}
                 aria-label="Close navigation"
               >
                 <X className="h-4 w-4" />

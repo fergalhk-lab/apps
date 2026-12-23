@@ -18,7 +18,7 @@ type Services struct {
 	Invites     *service.InviteService
 	FXRates     *fxrates.Cache
 	Preferences *service.PreferencesService
-	AuthZ       service.AuthZService
+	AuthZ       *service.AuthZService
 	Users       *service.UserService
 	// Inference is nil when expense image inference is not configured.
 	Inference ExpenseInferrer
@@ -27,9 +27,6 @@ type Services struct {
 func NewRouter(svc Services, logger *zap.Logger, secureCookie bool, googleClientID string) http.Handler {
 	logger = logger.Named("handler")
 	mux := http.NewServeMux()
-
-	// Probe endpoints
-	mux.HandleFunc("GET /readyz", readyzHandler())
 
 	// Auth (no JWT required)
 	mux.HandleFunc("GET /api/auth/config", authConfigHandler(googleClientID))

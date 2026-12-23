@@ -13,8 +13,7 @@ import (
 func putPreferencesHandler(prefs *service.PreferencesService, logger *zap.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req service.UserPreferences
-		if err := decodeJSON(r, &req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request body")
+		if !decodeOrBadRequest(w, r, &req) {
 			return
 		}
 		userPrefs, err := prefs.SetPreferences(r.Context(), middleware.UserIDFromCtx(r), req)

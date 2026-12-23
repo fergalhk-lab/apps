@@ -18,7 +18,7 @@ func newTestDeepSeek(t *testing.T, handler http.HandlerFunc) *DeepSeek {
 	t.Helper()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	return NewDeepSeek("test-key", server.URL, "test-model", nil)
+	return NewDeepSeek("test-key", server.URL, "test-model")
 }
 
 func replyWith(status int, body string) http.HandlerFunc {
@@ -102,7 +102,7 @@ func TestInferExpense_BaseURLTrailingSlash(t *testing.T) {
 		replyWith(http.StatusOK, `{"choices":[{"message":{"content":"{}"}}]}`)(w, r)
 	}))
 	t.Cleanup(server.Close)
-	d := NewDeepSeek("test-key", server.URL+"/", "test-model", nil)
+	d := NewDeepSeek("test-key", server.URL+"/", "test-model")
 
 	_, err := d.InferExpense(context.Background(), []byte("img"), "image/png")
 

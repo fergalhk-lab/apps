@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { api, type FXAdminResponse } from '@/api'
+import { api, errorMessage, type FXAdminResponse } from '@/api'
 import { formatUtcTime, sortedRates } from '@/lib/fxAdmin'
 import {
   Dialog,
@@ -21,7 +21,7 @@ export default function FXAdminDialog({ onClose }: Props) {
   useEffect(() => {
     api.getFXAdmin()
       .then(setFX)
-      .catch(err => setError(err instanceof Error ? err.message : 'Failed to load FX rates'))
+      .catch(err => setError(errorMessage(err, 'Failed to load FX rates')))
   }, [])
 
   return (
