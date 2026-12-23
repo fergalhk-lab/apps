@@ -27,6 +27,8 @@ export default function GroupDetail() {
 
   const navigate = useNavigate()
   const hasOutstandingBalances = Object.values(group?.balances ?? {}).some(b => b.amount !== 0)
+  const hasPrevPage = offset > 0
+  const hasNextPage = offset + LIMIT < total
 
   async function loadGroup() {
     try {
@@ -85,30 +87,22 @@ export default function GroupDetail() {
     }
   }
 
-  if (!group) return <div className="p-8 text-muted-foreground">Loading...</div>
+  if (!group) return <div className="p-4 sm:p-6 text-muted-foreground">Loading...</div>
 
   const nameOf = (id: string) => memberName(group.members, id)
   const byName = ([a]: [string, unknown], [b]: [string, unknown]) => nameOf(a).localeCompare(nameOf(b))
 
   return (
-    <div className="p-6 max-w-2xl mx-auto space-y-6">
+    <div className="p-4 sm:p-6 max-w-2xl mx-auto space-y-6">
       {/* Header */}
-      <div className="flex items-start justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">{group.name}</h1>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold break-words">{group.name}</h1>
           <Badge variant="secondary" className="mt-1">{group.currency}</Badge>
         </div>
-        <div className="flex gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0">
           <Button onClick={() => setShowExpense(true)}>+ Expense</Button>
           <Button variant="outline" onClick={() => setShowSettlement(true)}>+ Settle</Button>
-          <Button
-            variant="destructive"
-            disabled={hasOutstandingBalances}
-            title={hasOutstandingBalances ? 'Settle all balances before deleting' : undefined}
-            onClick={handleDeleteGroup}
-          >
-            Delete group
-          </Button>
         </div>
       </div>
 
@@ -121,9 +115,9 @@ export default function GroupDetail() {
         </CardHeader>
         <CardContent className="space-y-2">
           {Object.entries(group.balances ?? {}).sort(byName).map(([id, bal]) => (
-            <div key={id} className="flex justify-between items-center">
-              <span className="text-sm">{nameOf(id)}</span>
-              <span className={`text-sm font-semibold ${bal.amount >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
+            <div key={id} className="flex justify-between items-center gap-3">
+              <span className="min-w-0 truncate text-sm">{nameOf(id)}</span>
+              <span className={`shrink-0 whitespace-nowrap tabular-nums text-sm font-semibold ${bal.amount >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
                 {formatSigned(bal)}
               </span>
             </div>
@@ -141,14 +135,14 @@ export default function GroupDetail() {
           </CardHeader>
           <CardContent className="space-y-2">
             {group.settlements!.map((s, i) => (
-              <div key={i} className="flex justify-between items-center">
-                <div className="text-sm">
-                  <span className="font-medium">{nameOf(s.from)}</span>
-                  <span className="text-muted-foreground mx-2">→</span>
+              <div key={i} className="flex justify-between items-center gap-3">
+                <div className="min-w-0 break-words text-sm">
+                  <span className="font-medium">{nameOf(s.from)}</span>{' '}
+                  <span className="text-muted-foreground mx-1">→</span>{' '}
                   <span className="font-medium">{nameOf(s.to)}</span>
                 </div>
-                <div className="flex items-center gap-3">
-                  <span className="text-sm font-semibold">
+                <div className="flex shrink-0 items-center gap-3">
+                  <span className="whitespace-nowrap tabular-nums text-sm font-semibold">
                     {formatMoney(s.amount)}
                   </span>
                   <Button
@@ -179,15 +173,15 @@ export default function GroupDetail() {
             <CardContent className="py-3 px-4">
               {e.type === 'expense' && (
                 <div onClick={() => setExpandedId(e.id === expandedId ? null : e.id)}>
-                  <div className="flex justify-between items-start">
-                    <div>
+                  <div className="flex justify-between items-start gap-4">
+                    <div className="min-w-0 break-words">
                       <p className="font-medium text-sm">{e.description}</p>
                       <p className="text-xs text-muted-foreground">
                         Paid by {nameOf(e.paidBy!)} · {new Date(e.createdAt).toLocaleDateString()}
                       </p>
                     </div>
-                    <div className="text-right ml-4">
-                      <p className="font-semibold text-sm">{e.amount && formatMoney(e.amount)}</p>
+                    <div className="shrink-0 text-right">
+                      <p className="whitespace-nowrap tabular-nums font-semibold text-sm">{e.amount && formatMoney(e.amount)}</p>
                       <p className="text-xs text-muted-foreground">{expandedId === e.id ? '▲' : '▼'} splits</p>
                     </div>
                   </div>
@@ -201,9 +195,9 @@ export default function GroupDetail() {
                       {Object.entries(e.splits ?? {})
                         .sort(byName)
                         .map(([id, amount]) => (
-                          <div key={id} className="flex justify-between text-xs text-muted-foreground max-w-xs">
-                            <span>{nameOf(id)}</span>
-                            <span>{formatMoney(amount)}</span>
+                          <div key={id} className="flex justify-between gap-3 text-xs text-muted-foreground max-w-xs">
+                            <span className="min-w-0 truncate">{nameOf(id)}</span>
+                            <span className="shrink-0 whitespace-nowrap tabular-nums">{formatMoney(amount)}</span>
                           </div>
                         ))}
                       {e.createdBy === userId && (
@@ -224,14 +218,14 @@ export default function GroupDetail() {
               )}
 
               {e.type === 'settlement' && (
-                <div className="flex justify-between items-center">
-                  <div>
+                <div className="flex justify-between items-center gap-4">
+                  <div className="min-w-0 break-words">
                     <p className="font-medium text-sm">Settlement</p>
                     <p className="text-xs text-muted-foreground">
                       {nameOf(e.from!)} → {nameOf(e.to!)} · {new Date(e.createdAt).toLocaleDateString()}
                     </p>
                   </div>
-                  <p className="font-semibold text-sm">{e.amount && formatMoney(e.amount)}</p>
+                  <p className="shrink-0 whitespace-nowrap tabular-nums font-semibold text-sm">{e.amount && formatMoney(e.amount)}</p>
                 </div>
               )}
             </CardContent>
@@ -240,16 +234,36 @@ export default function GroupDetail() {
       </div>
 
       {/* Pagination */}
-      {(offset > 0 || offset + LIMIT < total) && (
-        <div className="flex gap-2">
-          {offset > 0 && (
-            <Button variant="outline" size="sm" onClick={() => loadEvents(offset - LIMIT)}>← Prev</Button>
-          )}
-          {offset + LIMIT < total && (
-            <Button variant="outline" size="sm" onClick={() => loadEvents(offset + LIMIT)}>Next →</Button>
-          )}
+      {(hasPrevPage || hasNextPage) && (
+        <div className="flex items-center gap-2">
+          <div className="flex-1">
+            {hasPrevPage && (
+              <Button variant="outline" size="sm" onClick={() => loadEvents(offset - LIMIT)}>← Prev</Button>
+            )}
+          </div>
+          <span className="text-sm text-muted-foreground tabular-nums">
+            {offset + 1}–{Math.min(offset + LIMIT, total)} of {total}
+          </span>
+          <div className="flex flex-1 justify-end">
+            {hasNextPage && (
+              <Button variant="outline" size="sm" onClick={() => loadEvents(offset + LIMIT)}>Next →</Button>
+            )}
+          </div>
         </div>
       )}
+
+      {/* Delete group */}
+      <section className="space-y-2 border-t border-border pt-6">
+        <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider">Delete group</h2>
+        <p className="text-sm text-muted-foreground">
+          {hasOutstandingBalances
+            ? 'Settle all balances before you delete this group.'
+            : 'This removes the group and its history for all members.'}
+        </p>
+        <Button variant="destructive" disabled={hasOutstandingBalances} onClick={handleDeleteGroup}>
+          Delete group
+        </Button>
+      </section>
 
       {showExpense && (
         <AddExpenseModal
