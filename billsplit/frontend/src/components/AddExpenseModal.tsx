@@ -64,9 +64,10 @@ interface Props {
   currentUserId: string
   onClose: () => void
   onSaved: () => void
+  onDuplicate: () => void
 }
 
-export default function AddExpenseModal({ group, currentUserId, onClose, onSaved }: Props) {
+export default function AddExpenseModal({ group, currentUserId, onClose, onSaved, onDuplicate }: Props) {
   const memberIds = group.members.map(m => m.id)
   const [description, setDescription] = useState('')
   const [amount, setAmount] = useState('')
@@ -187,6 +188,7 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
       onSaved()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to add expense')
+      if (err instanceof Error && 'status' in err && err.status === 429) onDuplicate()
     }
   }
 

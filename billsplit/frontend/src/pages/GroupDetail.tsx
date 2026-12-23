@@ -255,6 +255,7 @@ export default function GroupDetail() {
           currentUserId={userId}
           onClose={() => setShowExpense(false)}
           onSaved={() => { setShowExpense(false); refresh() }}
+          onDuplicate={refresh}
         />
       )}
       {showSettlement && (
