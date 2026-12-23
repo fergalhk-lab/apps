@@ -4,7 +4,6 @@ build:
 	cd frontend && npm ci && npm run build
 	go build -o ../bin/billsplit .
 	go build -o ../bin/seed ./cmd/seed/
-	go build -o ../bin/migrate-ids ./cmd/migrate-ids/
 
 test:
 	go test ./...

@@ -26,7 +26,7 @@ var (
 	ErrNotRegistered      = errors.New("google account is not registered")
 	ErrGoogleAccountTaken = errors.New("google account already registered")
 	ErrInvalidUsername    = errors.New("invalid username")
-	ErrUserNotMigrated    = errors.New("user record has no id: run migrate-ids")
+	ErrUserNotMigrated    = errors.New("user record has no id")
 )
 
 type Claims struct {
