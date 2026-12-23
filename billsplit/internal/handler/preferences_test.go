@@ -4,7 +4,6 @@ package handler_test
 import (
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -14,14 +13,7 @@ import (
 // servePreferences calls /api/preferences with the given method, body and session cookie.
 // A nil cookie makes an unauthenticated request.
 func servePreferences(router http.Handler, method, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(method, "/api/preferences", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	if cookie != nil {
-		req.AddCookie(cookie)
-	}
-	rr := httptest.NewRecorder()
-	router.ServeHTTP(rr, req)
-	return rr
+	return serve(router, method, "/api/preferences", body, cookie)
 }
 
 // assertPreferences asserts that GET /api/me reports the given favourite group.
