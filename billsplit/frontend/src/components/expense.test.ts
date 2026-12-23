@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { computeSplits } from './AddExpenseModal'
+import { computeSplits, defaultOwedBy } from './AddExpenseModal'
 
 const gbp = (amount: number) => ({ amount, currency: 'GBP' })
 
@@ -98,5 +98,20 @@ describe('computeSplits', () => {
     expect(computeSplits('single', gbp(10000), members, {}, {}, {}, 'Dave')).toBeNull()
     expect(computeSplits('single', gbp(10000), members, {}, {}, {})).toBeNull()
     expect(computeSplits('single', gbp(10000), [], {}, {}, {}, '')).toBeNull()
+  })
+})
+
+describe('defaultOwedBy', () => {
+  it('returns the first member who is not the payer', () => {
+    expect(defaultOwedBy(['Alice', 'Bob', 'Carol'], 'Alice')).toBe('Bob')
+    expect(defaultOwedBy(['Alice', 'Bob', 'Carol'], 'Bob')).toBe('Alice')
+  })
+
+  it('returns the only member of a group with one member', () => {
+    expect(defaultOwedBy(['Alice'], 'Alice')).toBe('Alice')
+  })
+
+  it('returns an empty string for a group with no members', () => {
+    expect(defaultOwedBy([], '')).toBe('')
   })
 })
