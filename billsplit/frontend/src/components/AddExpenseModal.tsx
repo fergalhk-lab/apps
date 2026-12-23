@@ -20,7 +20,7 @@ import {
 } from '@/components/ui/select'
 import { applyInference, fileToJpegBase64, imageErrorMessage } from '@/lib/expenseImage'
 
-type SplitMode = 'equal' | 'shares' | 'fixed' | 'percentage'
+type SplitMode = 'equal' | 'shares' | 'fixed' | 'percentage' | 'single'
 
 // Exported for testing
 export function computeSplits(
@@ -30,6 +30,7 @@ export function computeSplits(
   shares: Record<string, string>,
   fixed: Record<string, string>,
   percentages: Record<string, string>,
+  owedBy = '',
 ): Record<string, Money> | null {
   if (!total || total.amount <= 0) return null
   const { currency } = total
@@ -52,6 +53,11 @@ export function computeSplits(
     const pctSum = pcts.reduce((a, b) => a + b, 0)
     if (Math.abs(pctSum - 100) > 0.01) return null
     return toSplits(allocate(total.amount, pcts))
+  }
+
+  if (mode === 'single') {
+    if (!members.includes(owedBy)) return null
+    return toSplits(members.map(m => m === owedBy ? total.amount : 0))
   }
 
   // An empty field is zero; a field that cannot be parsed invalidates the split.

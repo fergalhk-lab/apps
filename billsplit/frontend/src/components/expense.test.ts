@@ -82,4 +82,21 @@ describe('computeSplits', () => {
   it('returns null when total is zero', () => {
     expect(computeSplits('equal', gbp(0), members, {}, {}, {})).toBeNull()
   })
+
+  it('single: gives the full amount to the selected member', () => {
+    const result = computeSplits('single', gbp(10001), members, {}, {}, {}, 'Bob')
+    expect(result).toEqual({ Alice: gbp(0), Bob: gbp(10001), Carol: gbp(0) })
+  })
+
+  it('single: uses the currency of the total', () => {
+    const jpy = (amount: number) => ({ amount, currency: 'JPY' })
+    const result = computeSplits('single', jpy(1000), members, {}, {}, {}, 'Carol')
+    expect(result).toEqual({ Alice: jpy(0), Bob: jpy(0), Carol: jpy(1000) })
+  })
+
+  it('single: returns null when the selected member is not in the member list', () => {
+    expect(computeSplits('single', gbp(10000), members, {}, {}, {}, 'Dave')).toBeNull()
+    expect(computeSplits('single', gbp(10000), members, {}, {}, {})).toBeNull()
+    expect(computeSplits('single', gbp(10000), [], {}, {}, {}, '')).toBeNull()
+  })
 })
