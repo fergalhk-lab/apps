@@ -1,6 +1,7 @@
 // frontend/src/components/AddSettlementModal.tsx
 import { useState } from 'react'
 import { api, type Group } from '@/api'
+import { exponent, formatAmount, parseMoney, type Money } from '@/lib/money'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -24,13 +25,13 @@ interface Props {
   onSaved: () => void
   initialFrom?: string
   initialTo?: string
-  initialAmount?: number
+  initialAmount?: Money
 }
 
 export default function AddSettlementModal({ group, onClose, onSaved, initialFrom, initialTo, initialAmount }: Props) {
   const [from, setFrom] = useState(initialFrom ?? group.members[0] ?? '')
   const [to, setTo] = useState(initialTo ?? group.members[1] ?? group.members[0] ?? '')
-  const [amount, setAmount] = useState(initialAmount != null ? initialAmount.toFixed(2) : '')
+  const [amount, setAmount] = useState(initialAmount ? formatAmount(initialAmount) : '')
   const [error, setError] = useState('')
 
   async function handleSubmit(e: React.FormEvent) {
@@ -40,8 +41,13 @@ export default function AddSettlementModal({ group, onClose, onSaved, initialFro
       setError('Cannot settle with yourself')
       return
     }
+    const money = parseMoney(amount, group.currency)
+    if (!money) {
+      setError(`Enter an amount with at most ${exponent(group.currency)} decimal places`)
+      return
+    }
     try {
-      await api.addSettlement(group.id, { from, to, amount: parseFloat(amount) })
+      await api.addSettlement(group.id, { from, to, amount: money })
       onSaved()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to record settlement')
@@ -77,8 +83,8 @@ export default function AddSettlementModal({ group, onClose, onSaved, initialFro
             <Label>Amount ({group.currency})</Label>
             <Input
               type="number"
-              step="0.01"
-              min="0.01"
+              step="any"
+              min="0"
               placeholder="0.00"
               value={amount}
               onChange={e => setAmount(e.target.value)}

@@ -1,5 +1,7 @@
 // frontend/src/api.ts
 
+import { type Money } from '@/lib/money'
+
 const BASE = '/api'
 
 export const USERNAME_KEY = 'billsplit_username'
@@ -46,37 +48,32 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 export type Settlement = {
   from: string
   to: string
-  amount: number
+  amount: Money
 }
 
 export type Group = {
   id: string
   name: string
   currency: string
-  balances: Record<string, number>
+  balances: Record<string, Money>
   members: string[]
-  netBalance: number
+  netBalance: Money
   settlements?: Settlement[]
 }
 
 export type EventType = 'expense' | 'settlement'
 
-export type OriginalExpense = {
-  currency: string
-  amount: number
-}
-
 export type GroupEvent = {
   id: string
   type: EventType
   description?: string
-  amount: number
+  amount?: Money
   paidBy?: string
   from?: string
   to?: string
-  splits?: Record<string, number>
+  splits?: Record<string, Money>
   createdAt: string
-  originalExpense?: OriginalExpense
+  originalExpense?: Money
 }
 
 export type EventsResponse = {
@@ -147,16 +144,15 @@ export const api = {
 
   addExpense: (groupId: string, payload: {
     description: string
-    amount: number
+    amount: Money
     paidBy: string
-    splits: Record<string, number>
-    currency?: string
+    splits: Record<string, Money>
   }) => request<void>('POST', `/groups/${groupId}/expenses`, payload),
 
   deleteExpense: (groupId: string, eventId: string) =>
     request<void>('DELETE', `/groups/${groupId}/expenses/${eventId}`),
 
-  addSettlement: (groupId: string, payload: { from: string; to: string; amount: number }) =>
+  addSettlement: (groupId: string, payload: { from: string; to: string; amount: Money }) =>
     request<void>('POST', `/groups/${groupId}/settlements`, payload),
 
   leaveGroup: (groupId: string, username: string) =>

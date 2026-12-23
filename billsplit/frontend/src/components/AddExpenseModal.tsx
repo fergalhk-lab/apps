@@ -1,6 +1,7 @@
 // frontend/src/components/AddExpenseModal.tsx
 import { useState, useEffect } from 'react'
 import { api, type Group } from '@/api'
+import { allocate, exponent, formatAmount, parseMoney, type Money } from '@/lib/money'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -23,62 +24,36 @@ type SplitMode = 'equal' | 'shares' | 'fixed' | 'percentage'
 // Exported for testing
 export function computeSplits(
   mode: SplitMode,
-  total: number,
+  total: Money | null,
   members: string[],
   shares: Record<string, string>,
   fixed: Record<string, string>,
   percentages: Record<string, string>,
-): Record<string, number> | null {
-  if (isNaN(total) || total <= 0) return null
+): Record<string, Money> | null {
+  if (!total || total.amount <= 0) return null
+  const { currency } = total
+
+  const toSplits = (amounts: number[]) =>
+    Object.fromEntries(members.map((m, i) => [m, { amount: amounts[i], currency }]))
 
   if (mode === 'equal') {
-    const raw = members.map(() => total / members.length)
-    return largestRemainder(members, raw, total)
+    return toSplits(allocate(total.amount, members.map(() => 1)))
   }
 
   if (mode === 'shares') {
     const nums = members.map(m => parseFloat(shares[m]) || 0)
-    const sum = nums.reduce((a, b) => a + b, 0)
-    if (sum === 0) return null
-    const raw = nums.map(n => (n / sum) * total)
-    return largestRemainder(members, raw, total)
+    if (nums.reduce((a, b) => a + b, 0) === 0) return null
+    return toSplits(allocate(total.amount, nums))
   }
 
   if (mode === 'percentage') {
     const pcts = members.map(m => parseFloat(percentages[m]) || 0)
     const pctSum = pcts.reduce((a, b) => a + b, 0)
     if (Math.abs(pctSum - 100) > 0.01) return null
-    const raw = pcts.map(p => (p / 100) * total)
-    return largestRemainder(members, raw, total)
+    return toSplits(allocate(total.amount, pcts))
   }
 
-  return Object.fromEntries(members.map(m => [m, parseFloat(fixed[m]) || 0]))
-}
-
-/**
- * Distributes `total` across `members` using the largest remainder method.
- * `rawAmounts[i]` is the ideal (unrounded) amount for members[i].
- * Guarantees sum(result) === total (to the cent).
- */
-function largestRemainder(
-  members: string[],
-  rawAmounts: number[],
-  total: number,
-): Record<string, number> {
-  const totalCents = Math.round(total * 100)
-  const floored = rawAmounts.map(r => Math.floor(r * 100))
-  const remainders = rawAmounts.map((r, i) => r * 100 - floored[i])
-
-  const leftover = totalCents - floored.reduce((a, b) => a + b, 0)
-
-  // Sort indices by descending remainder, distribute leftover cents
-  const order = members.map((_, i) => i).sort((a, b) => remainders[b] - remainders[a])
-  const cents = [...floored]
-  for (let i = 0; i < leftover; i++) {
-    cents[order[i]] += 1
-  }
-
-  return Object.fromEntries(members.map((m, i) => [m, cents[i] / 100]))
+  return toSplits(members.map(m => parseMoney(fixed[m], currency)?.amount ?? 0))
 }
 
 interface Props {
@@ -114,10 +89,13 @@ export default function AddExpenseModal({ group, currentUsername, onClose, onSav
       .catch(() => {/* silently fall back to group currency only */})
   }, [])
 
-  const total = parseFloat(amount)
+  const total = parseMoney(amount, currency)
   const splits = computeSplits(splitMode, total, group.members, shares, fixed, percentages)
-  const splitsTotal = splits ? Object.values(splits).reduce((a, b) => a + b, 0) : 0
-  const splitsMismatch = splitMode === 'fixed' && amount && splits && Math.abs(splitsTotal - total) > 0.01
+  const splitsTotal = {
+    amount: Object.values(splits ?? {}).reduce((a, b) => a + b.amount, 0),
+    currency,
+  }
+  const splitsMismatch = splitMode === 'fixed' && total && splits && splitsTotal.amount !== total.amount
   const percentageSum = splitMode === 'percentage'
     ? group.members.reduce((acc, m) => acc + (parseFloat(percentages[m]) || 0), 0)
     : 100
@@ -126,17 +104,21 @@ export default function AddExpenseModal({ group, currentUsername, onClose, onSav
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setError('')
+    if (amount && !total) {
+      setError(`Enter an amount with at most ${exponent(currency)} decimal places`)
+      return
+    }
     if (percentageMismatch) {
       setError(`Percentages sum to ${percentageSum.toFixed(2)}% but must equal 100%`)
       return
     }
-    if (!splits) { setError('Invalid split configuration'); return }
+    if (!total || !splits) { setError('Invalid split configuration'); return }
     if (splitsMismatch) {
-      setError(`Splits sum to ${splitsTotal.toFixed(2)} but total is ${total.toFixed(2)}`)
+      setError(`Splits sum to ${formatAmount(splitsTotal)} but total is ${formatAmount(total)}`)
       return
     }
     try {
-      await api.addExpense(group.id, { description, amount: total, paidBy, splits, currency })
+      await api.addExpense(group.id, { description, amount: total, paidBy, splits })
       onSaved()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to add expense')
@@ -164,8 +146,8 @@ export default function AddExpenseModal({ group, currentUsername, onClose, onSav
             <div className="flex gap-2">
               <Input
                 type="number"
-                step="0.01"
-                min="0.01"
+                step="any"
+                min="0"
                 placeholder="0.00"
                 value={amount}
                 onChange={e => setAmount(e.target.value)}
@@ -257,7 +239,7 @@ export default function AddExpenseModal({ group, currentUsername, onClose, onSav
                   <Label className="w-24 truncate">{m}</Label>
                   <Input
                     type="number"
-                    step="0.01"
+                    step="any"
                     min="0"
                     className="w-24"
                     value={fixed[m]}
@@ -265,9 +247,9 @@ export default function AddExpenseModal({ group, currentUsername, onClose, onSav
                   />
                 </div>
               ))}
-              {amount && (
+              {total && (
                 <p className={`text-xs ${splitsMismatch ? 'text-destructive' : 'text-green-600 dark:text-green-400'}`}>
-                  Splits total: {splitsTotal.toFixed(2)} / {total.toFixed(2)}
+                  Splits total: {formatAmount(splitsTotal)} / {formatAmount(total)}
                 </p>
               )}
             </div>
