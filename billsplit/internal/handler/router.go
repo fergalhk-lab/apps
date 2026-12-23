@@ -17,7 +17,7 @@ type Services struct {
 	Settlements *service.SettlementService
 	Invites     *service.InviteService
 	FXRates     *fxrates.Cache
-	Config      *service.ConfigService
+	Preferences *service.PreferencesService
 	// Inference is nil when expense image inference is not configured.
 	Inference ExpenseInferrer
 }
@@ -38,9 +38,9 @@ func NewRouter(svc Services, logger *zap.Logger, secureCookie bool, googleClient
 	// Users
 	mux.Handle("GET /api/users", middleware.RequireAuth(svc.Auth, http.HandlerFunc(listUsersHandler(svc.Auth, logger))))
 
-	// Config
-	mux.Handle("GET /api/config", middleware.RequireAuth(svc.Auth, http.HandlerFunc(getConfigHandler(svc.Config, logger))))
-	mux.Handle("PUT /api/config", middleware.RequireAuth(svc.Auth, http.HandlerFunc(putConfigHandler(svc.Config, logger))))
+	// Preferences
+	mux.Handle("GET /api/preferences", middleware.RequireAuth(svc.Auth, http.HandlerFunc(getPreferencesHandler(svc.Preferences, logger))))
+	mux.Handle("PUT /api/preferences", middleware.RequireAuth(svc.Auth, http.HandlerFunc(putPreferencesHandler(svc.Preferences, logger))))
 
 	// Groups
 	mux.Handle("POST /api/groups", middleware.RequireAuth(svc.Auth, http.HandlerFunc(createGroupHandler(svc.Groups, logger))))
