@@ -1,10 +1,11 @@
 // frontend/src/components/AppShell.tsx
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Outlet, useMatch, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api, getIdentity, type Group, type Me } from '@/api'
 import { disableGoogleAutoSelect } from '@/lib/googleIdentity'
 import { canInvite } from '@/lib/permissions'
+import { useLatestRequest } from '@/lib/useLatestRequest'
 import Sidebar, { type NavProps } from '@/components/Sidebar'
 import NavDrawer from '@/components/NavDrawer'
 import CreateGroupDialog from '@/components/CreateGroupDialog'
@@ -18,18 +19,15 @@ export type ShellContext = {
   favouriteGroupId: string
   preferencesLoaded: boolean
   groups: Group[]
-  /** True after the first group load completes or fails. */
-  groupsLoaded: boolean
-  /** True if the most recent group load failed. */
-  groupsLoadFailed: boolean
+  /** The result of the most recent group load. It is `loading` only before the first load settles. */
+  groupsStatus: 'loading' | 'loaded' | 'failed'
   openCreateGroup: () => void
 }
 
 export default function AppShell() {
   const [groups, setGroups] = useState<Group[]>([])
   const [me, setMe] = useState<Me | null>(null)
-  const [groupsLoaded, setGroupsLoaded] = useState(false)
-  const [groupsLoadFailed, setGroupsLoadFailed] = useState(false)
+  const [groupsStatus, setGroupsStatus] = useState<ShellContext['groupsStatus']>('loading')
   const [favouriteGroupId, setFavouriteGroupId] = useState('')
   const [preferencesLoaded, setPreferencesLoaded] = useState(false)
   const [showCreateGroup, setShowCreateGroup] = useState(false)
@@ -47,23 +45,19 @@ export default function AppShell() {
 
   const { userId, username } = getIdentity()
 
-  // A response can arrive after the response to a newer request.
-  const latestGroupsRequest = useRef(0)
+  const beginGroupsRequest = useLatestRequest()
 
   async function loadGroups() {
-    const request = ++latestGroupsRequest.current
-    const isOutdated = () => request !== latestGroupsRequest.current
+    const isOutdated = beginGroupsRequest()
     try {
       const list = await api.getGroups()
       if (isOutdated()) return
       setGroups(list ?? [])
-      setGroupsLoadFailed(false)
+      setGroupsStatus('loaded')
     } catch (err) {
       if (isOutdated()) return
-      setGroupsLoadFailed(true)
+      setGroupsStatus('failed')
       toast.error(err instanceof Error ? err.message : 'Failed to load groups')
-    } finally {
-      setGroupsLoaded(true)
     }
   }
 
@@ -177,8 +171,7 @@ export default function AppShell() {
             favouriteGroupId,
             preferencesLoaded,
             groups,
-            groupsLoaded,
-            groupsLoadFailed,
+            groupsStatus,
             openCreateGroup,
           } satisfies ShellContext}
         />

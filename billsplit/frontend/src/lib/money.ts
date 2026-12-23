@@ -46,6 +46,11 @@ export function formatSigned(m: Money): string {
   return `${m.amount >= 0 ? '+' : ''}${formatAmount(m)}`
 }
 
+/** The text colour class for a signed amount. */
+export function signClass(m: Money): string {
+  return m.amount >= 0 ? 'text-positive' : 'text-negative'
+}
+
 /**
  * Splits the integer `total` in proportion to `weights` using the largest
  * remainder method. Must give the same result as the Go money package.

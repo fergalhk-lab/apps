@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
+import { usePending } from '@/lib/usePending'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -30,17 +31,8 @@ export default function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
-  const [pending, setPending] = useState(false)
+  const [pending, run] = usePending()
   const cancelRef = useRef<HTMLButtonElement>(null)
-
-  async function handleConfirm() {
-    setPending(true)
-    try {
-      await onConfirm()
-    } finally {
-      setPending(false)
-    }
-  }
 
   return (
     <Dialog open onOpenChange={open => { if (!open && !pending) onCancel() }}>
@@ -61,7 +53,7 @@ export default function ConfirmDialog({
           <Button ref={cancelRef} variant="outline" disabled={pending} onClick={onCancel}>
             {cancelLabel}
           </Button>
-          <Button variant={destructive ? 'destructive' : 'default'} pending={pending} onClick={handleConfirm}>
+          <Button variant={destructive ? 'destructive' : 'default'} pending={pending} onClick={() => run(onConfirm)}>
             {confirmLabel}
           </Button>
         </DialogFooter>

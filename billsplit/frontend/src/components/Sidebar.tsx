@@ -3,8 +3,8 @@ import { type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Sun, Moon, Monitor, Plus, ChevronLeft, ChevronRight, LogOut, Star } from 'lucide-react'
 import { type Group } from '@/api'
-import { formatSigned } from '@/lib/money'
-import { cn, iconTarget } from '@/lib/utils'
+import { formatSigned, signClass } from '@/lib/money'
+import { cn, iconButton, selectedRow } from '@/lib/utils'
 import { useTheme } from '@/components/ThemeProvider'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
@@ -111,7 +111,7 @@ export function NavContent({
               key={g.id}
               className={`flex items-center text-sm rounded-md mx-2 my-0.5 transition-colors ${
                 g.id === activeGroupId
-                  ? 'bg-primary/[0.04] text-primary font-medium ring-1 ring-inset ring-primary/30'
+                  ? selectedRow
                   : 'text-foreground hover:bg-muted/50'
               }`}
             >
@@ -124,7 +124,7 @@ export function NavContent({
                     ? `Remove ${g.name} as favourite`
                     : `Set ${g.name} as favourite`
                 }
-                className={cn(iconTarget, 'ml-1 coarse:ml-0 rounded text-muted-foreground hover:text-foreground transition-colors')}
+                className={cn(iconButton, 'ml-1 coarse:ml-0')}
               >
                 <Star className="h-4 w-4" fill={g.id === favouriteGroupId ? 'currentColor' : 'none'} />
               </button>
@@ -136,7 +136,7 @@ export function NavContent({
                 <span className="truncate">{g.name}</span>
                 <span
                   className={`text-xs font-medium tabular-nums ml-2 flex-shrink-0 ${
-                    g.netBalance.amount >= 0 ? 'text-positive' : 'text-negative'
+                    signClass(g.netBalance)
                   }`}
                 >
                   {formatSigned(g.netBalance)}
@@ -236,13 +236,13 @@ export function NavContent({
             onClick={onLogout}
             title="Log out"
             aria-label="Log out"
-            className={cn(iconTarget, 'rounded text-muted-foreground hover:text-foreground transition-colors')}
+            className={iconButton}
           >
             <LogOut className="h-4 w-4" />
           </button>
           <button
             onClick={cycleTheme}
-            className={cn(iconTarget, 'rounded text-muted-foreground hover:text-foreground transition-colors')}
+            className={iconButton}
             title={`Theme: ${theme}`}
             aria-label={`Switch theme (current: ${theme})`}
           >
@@ -260,7 +260,7 @@ export function NavContent({
           </Button>
           <button
             onClick={cycleTheme}
-            className={cn(iconTarget, 'rounded text-muted-foreground hover:text-foreground transition-colors')}
+            className={iconButton}
             title={`Theme: ${theme}`}
             aria-label={`Switch theme (current: ${theme})`}
           >
@@ -293,7 +293,7 @@ export default function Sidebar({ collapsed, onToggle, ...navProps }: SidebarPro
         headerAction={
           <button
             onClick={onToggle}
-            className={cn(iconTarget, 'rounded text-muted-foreground hover:text-foreground transition-colors')}
+            className={iconButton}
             title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             aria-expanded={!collapsed}
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}

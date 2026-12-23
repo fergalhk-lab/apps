@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { api } from '@/api'
 import { loadGoogleIdentity, renderGoogleButton } from '@/lib/googleIdentity'
 import { authPage } from '@/lib/utils'
+import { FormError } from '@/components/ui/form-error'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 
 export default function Login() {
@@ -53,7 +54,7 @@ export default function Login() {
         </CardHeader>
         <CardContent className="space-y-4">
           <div ref={buttonRef} className="flex justify-center" />
-          {error && <p role="alert" className="text-sm text-negative">{error}</p>}
+          <FormError message={error} />
         </CardContent>
       </Card>
     </div>

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { toast } from 'sonner'
 import { api, type UserSummary } from '@/api'
 import { Badge } from '@/components/ui/badge'
+import { FormError } from '@/components/ui/form-error'
 import {
   Dialog,
   DialogBody,
@@ -72,7 +73,7 @@ export default function ManageUsersDialog({ onClose }: Props) {
               ))}
             </ul>
           )}
-          {error && <p role="alert" className="text-sm text-negative">{error}</p>}
+          <FormError message={error} />
         </DialogBody>
       </DialogContent>
     </Dialog>
