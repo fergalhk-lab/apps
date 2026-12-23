@@ -2,7 +2,9 @@
 import { useId, useState } from 'react'
 import { api, type Group } from '@/api'
 import { exponent, formatAmount, parseMoney, type Money } from '@/lib/money'
+import { usePending } from '@/lib/usePending'
 import { Button } from '@/components/ui/button'
+import { FormError } from '@/components/ui/form-error'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -36,12 +38,11 @@ export default function AddSettlementModal({ group, onClose, onSaved, initialFro
   const [to, setTo] = useState(initialTo ?? group.members[1]?.id ?? group.members[0]?.id ?? '')
   const [amount, setAmount] = useState(initialAmount ? formatAmount(initialAmount) : '')
   const [error, setError] = useState('')
-  const [pending, setPending] = useState(false)
+  const [pending, run] = usePending()
   const id = useId()
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (pending) return
     setError('')
     if (from === to) {
       setError('Cannot settle with yourself')
@@ -56,15 +57,14 @@ export default function AddSettlementModal({ group, onClose, onSaved, initialFro
       setError('Amount must be greater than 0')
       return
     }
-    setPending(true)
-    try {
-      await api.addSettlement(group.id, { from, to, amount: money })
-      onSaved()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to record settlement')
-    } finally {
-      setPending(false)
-    }
+    await run(async () => {
+      try {
+        await api.addSettlement(group.id, { from, to, amount: money })
+        onSaved()
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to record settlement')
+      }
+    })
   }
 
   return (
@@ -111,7 +111,7 @@ export default function AddSettlementModal({ group, onClose, onSaved, initialFro
               />
             </div>
           </DialogBody>
-          {error && <p role="alert" className="text-sm text-negative">{error}</p>}
+          <FormError message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
             <Button type="submit" pending={pending}>Record</Button>

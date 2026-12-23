@@ -1,7 +1,9 @@
 // frontend/src/components/CreateGroupDialog.tsx
 import { useState, useEffect, useId } from 'react'
 import { api, type UserSummary } from '@/api'
+import { usePending } from '@/lib/usePending'
 import { Button } from '@/components/ui/button'
+import { FormError } from '@/components/ui/form-error'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { badgeVariants } from '@/components/ui/badge'
@@ -21,7 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { cn } from '@/lib/utils'
+import { cn, selectedRow } from '@/lib/utils'
 import { Check, X } from 'lucide-react'
 
 interface Props {
@@ -37,7 +39,7 @@ export default function CreateGroupDialog({ currentUserId, onClose, onCreated }:
   const [availableUsers, setAvailableUsers] = useState<UserSummary[]>([])
   const [selectedMembers, setSelectedMembers] = useState<UserSummary[]>([])
   const [error, setError] = useState('')
-  const [pending, setPending] = useState(false)
+  const [pending, run] = usePending()
   const id = useId()
 
   useEffect(() => {
@@ -62,21 +64,19 @@ export default function CreateGroupDialog({ currentUserId, onClose, onCreated }:
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (pending) return
     setError('')
     if (selectedMembers.length === 0) {
       setError('Add at least one other member')
       return
     }
-    setPending(true)
-    try {
-      const group = await api.createGroup(name, currency, selectedMembers.map(u => u.id))
-      onCreated(group.id)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create group')
-    } finally {
-      setPending(false)
-    }
+    await run(async () => {
+      try {
+        const group = await api.createGroup(name, currency, selectedMembers.map(u => u.id))
+        onCreated(group.id)
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to create group')
+      }
+    })
   }
 
   return (
@@ -160,7 +160,7 @@ export default function CreateGroupDialog({ currentUserId, onClose, onCreated }:
                       onClick={() => toggleMember(u)}
                       aria-pressed={selected}
                       className={`w-full flex items-center gap-2 px-3 py-2 text-sm text-left transition-colors coarse:min-h-11 ${
-                        selected ? 'bg-primary/[0.04] text-primary font-medium ring-1 ring-inset ring-primary/30' : 'hover:bg-muted'
+                        selected ? selectedRow : 'hover:bg-muted'
                       }`}
                     >
                       <span className="flex w-4 shrink-0 justify-center">
@@ -176,7 +176,7 @@ export default function CreateGroupDialog({ currentUserId, onClose, onCreated }:
               </div>
             </div>
           </DialogBody>
-          {error && <p role="alert" className="text-sm text-negative">{error}</p>}
+          <FormError message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
             <Button type="submit" pending={pending}>Create</Button>

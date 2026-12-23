@@ -2,7 +2,9 @@
 import { useState, useEffect, useRef, useId } from 'react'
 import { api, type Group } from '@/api'
 import { allocate, exponent, formatAmount, parseMoney, type Money } from '@/lib/money'
+import { usePending } from '@/lib/usePending'
 import { Button } from '@/components/ui/button'
+import { FormError } from '@/components/ui/form-error'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -110,7 +112,7 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
     () => Object.fromEntries(memberIds.map(id => [id, (100 / memberIds.length).toFixed(2)]))
   )
   const [error, setError] = useState('')
-  const [pending, setPending] = useState(false)
+  const [pending, run] = usePending()
   const formId = useId()
   const [scanStatus, setScanStatus] = useState<ScanStatus>({ kind: 'idle' })
   const mounted = useRef(true)
@@ -196,7 +198,6 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (pending) return
     setError('')
     const invalidFixed = splitMode === 'fixed' &&
       memberIds.some(id => fixed[id].trim() && !parseMoney(fixed[id], currency))
@@ -217,16 +218,15 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
       setError(`Splits sum to ${formatAmount(splitsTotal)} but total is ${formatAmount(total)}`)
       return
     }
-    setPending(true)
-    try {
-      await api.addExpense(group.id, { description, amount: total, paidBy, splits })
-      onSaved()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to add expense')
-      if (err instanceof Error && 'status' in err && err.status === 429) onDuplicate()
-    } finally {
-      setPending(false)
-    }
+    await run(async () => {
+      try {
+        await api.addExpense(group.id, { description, amount: total, paidBy, splits })
+        onSaved()
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to add expense')
+        if (err instanceof Error && 'status' in err && err.status === 429) onDuplicate()
+      }
+    })
   }
 
   return (
@@ -393,7 +393,7 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
               </div>
             )}
           </DialogBody>
-          {error && <p role="alert" className="text-sm text-negative">{error}</p>}
+          <FormError message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
             <Button type="submit" pending={pending}>Add</Button>

@@ -4,7 +4,8 @@ import { toast } from 'sonner'
 import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
 import { api, type Group, type GroupEvent, type Settlement } from '@/api'
 import { memberName } from '@/lib/members'
-import { formatMoney, formatSigned } from '@/lib/money'
+import { useLatestRequest } from '@/lib/useLatestRequest'
+import { formatMoney, formatSigned, signClass } from '@/lib/money'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -50,8 +51,8 @@ function GroupPage({ groupId }: { groupId: string }) {
 
   // A response can arrive after the page unmounts, or after the response to a newer request.
   const mounted = useRef(false)
-  const latestGroupRequest = useRef(0)
-  const latestEventsRequest = useRef(0)
+  const beginGroupRequest = useLatestRequest()
+  const beginEventsRequest = useLatestRequest()
 
   const navigate = useNavigate()
   const hasOutstandingBalances = Object.values(group?.balances ?? {}).some(b => b.amount !== 0)
@@ -60,8 +61,7 @@ function GroupPage({ groupId }: { groupId: string }) {
 
   async function loadGroup() {
     if (!mounted.current) return
-    const request = ++latestGroupRequest.current
-    const isOutdated = () => !mounted.current || request !== latestGroupRequest.current
+    const isOutdated = beginGroupRequest()
     setGroupError(null)
     try {
       const g = await api.getGroup(groupId)
@@ -77,16 +77,15 @@ function GroupPage({ groupId }: { groupId: string }) {
 
   async function loadEvents(newOffset: number) {
     if (!mounted.current) return
-    const request = ++latestEventsRequest.current
-    const isOutdated = () => !mounted.current || request !== latestEventsRequest.current
+    const isOutdated = beginEventsRequest()
     setEventsStatus(status => (status === 'failed' ? 'loading' : status))
     try {
       const res = await api.getExpenses(groupId, LIMIT, newOffset)
       if (isOutdated()) return
       const newTotal = res.total ?? 0
-      // Cancelling the only entry on the last page leaves that page empty.
+      // Cancelling the only entry on the last page leaves that page empty. Load the last page that has entries.
       if (newOffset > 0 && newOffset >= newTotal) {
-        await loadEvents(newOffset - LIMIT)
+        await loadEvents(Math.max(0, Math.floor((newTotal - 1) / LIMIT) * LIMIT))
         return
       }
       setEvents(res.events ?? [])
@@ -201,7 +200,7 @@ function GroupPage({ groupId }: { groupId: string }) {
               {Object.entries(group.balances ?? {}).sort(byName).map(([id, bal]) => (
                 <div key={id} className="flex justify-between items-center gap-3">
                   <span className="min-w-0 truncate text-sm">{nameOf(id)}</span>
-                  <span className={`shrink-0 whitespace-nowrap tabular-nums text-sm font-semibold ${bal.amount >= 0 ? 'text-positive' : 'text-negative'}`}>
+                  <span className={`shrink-0 whitespace-nowrap tabular-nums text-sm font-semibold ${signClass(bal)}`}>
                     {formatSigned(bal)}
                   </span>
                 </div>
