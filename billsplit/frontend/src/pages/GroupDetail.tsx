@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useParams, useOutletContext, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api, type Group, type GroupEvent, type Settlement } from '@/api'
@@ -16,8 +16,14 @@ const LIMIT = 20
 
 export default function GroupDetail() {
   const { groupId } = useParams<{ groupId: string }>()
+  // The key remounts the page for each group, so no state carries over from the previous one.
+  return <GroupPage key={groupId} groupId={groupId!} />
+}
+
+function GroupPage({ groupId }: { groupId: string }) {
   const { reloadGroups, userId } = useOutletContext<ShellContext>()
   const [group, setGroup] = useState<Group | null>(null)
+  const [groupError, setGroupError] = useState<string | null>(null)
   const [events, setEvents] = useState<GroupEvent[]>([])
   const [total, setTotal] = useState(0)
   const [offset, setOffset] = useState(0)
@@ -28,23 +34,40 @@ export default function GroupDetail() {
   const [expenseToCancel, setExpenseToCancel] = useState<GroupEvent | null>(null)
   const [confirmDeleteGroup, setConfirmDeleteGroup] = useState(false)
 
+  // A response can arrive after the page unmounts, or after the response to a newer request.
+  const mounted = useRef(false)
+  const latestGroupRequest = useRef(0)
+  const latestEventsRequest = useRef(0)
+
   const navigate = useNavigate()
   const hasOutstandingBalances = Object.values(group?.balances ?? {}).some(b => b.amount !== 0)
   const hasPrevPage = offset > 0
   const hasNextPage = offset + LIMIT < total
 
   async function loadGroup() {
+    if (!mounted.current) return
+    const request = ++latestGroupRequest.current
+    const isOutdated = () => !mounted.current || request !== latestGroupRequest.current
+    setGroupError(null)
     try {
-      const g = await api.getGroup(groupId!)
+      const g = await api.getGroup(groupId)
+      if (isOutdated()) return
       setGroup(g)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to load group')
+      if (isOutdated()) return
+      const message = err instanceof Error ? err.message : 'Failed to load group'
+      setGroupError(message)
+      toast.error(message)
     }
   }
 
   async function loadEvents(newOffset: number) {
+    if (!mounted.current) return
+    const request = ++latestEventsRequest.current
+    const isOutdated = () => !mounted.current || request !== latestEventsRequest.current
     try {
-      const res = await api.getExpenses(groupId!, LIMIT, newOffset)
+      const res = await api.getExpenses(groupId, LIMIT, newOffset)
+      if (isOutdated()) return
       const newTotal = res.total ?? 0
       // Cancelling the only entry on the last page leaves that page empty.
       if (newOffset > 0 && newOffset >= newTotal) {
@@ -56,46 +79,62 @@ export default function GroupDetail() {
       setOffset(newOffset)
       setExpandedId(null)
     } catch (err) {
+      if (isOutdated()) return
       toast.error(err instanceof Error ? err.message : 'Failed to load expenses')
     }
   }
 
+  function load() {
+    loadGroup()
+    loadEvents(0)
+  }
+
   useEffect(() => {
-    if (groupId) {
-      loadGroup()
-      loadEvents(0)
-    }
+    mounted.current = true
+    load()
+    return () => { mounted.current = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [groupId])
+  }, []) // groupId cannot change while the page is mounted
 
   async function handleDeleteExpense(eventId: string) {
     try {
-      await api.deleteExpense(groupId!, eventId)
+      await api.deleteExpense(groupId, eventId)
       loadGroup()
       loadEvents(offset)
       reloadGroups()
     } catch (err) {
+      if (!mounted.current) return
       toast.error(err instanceof Error ? err.message : 'Failed to cancel expense')
     }
   }
 
   function refresh() {
-    loadGroup()
-    loadEvents(0)
+    load()
     reloadGroups()
   }
 
   async function handleDeleteGroup() {
     try {
-      await api.deleteGroup(groupId!)
-      toast.success('Group deleted')
+      await api.deleteGroup(groupId)
       reloadGroups()
+      // The user can leave the page before the response arrives. Do not move them again.
+      if (!mounted.current) return
+      toast.success('Group deleted')
       navigate('/groups')
     } catch (err) {
+      if (!mounted.current) return
       toast.error(err instanceof Error ? err.message : 'Failed to delete group')
     }
   }
 
+  if (!group && groupError) {
+    return (
+      <div className="p-4 sm:p-6 space-y-3">
+        <p role="alert" className="break-words text-muted-foreground">{groupError}</p>
+        <Button variant="outline" onClick={load}>Try again</Button>
+      </div>
+    )
+  }
   if (!group) return <div className="p-4 sm:p-6 text-muted-foreground">Loading...</div>
 
   const nameOf = (id: string) => memberName(group.members, id)
