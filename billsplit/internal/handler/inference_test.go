@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fergalhk-lab/apps/billsplit/internal/fxrates"
 	"github.com/fergalhk-lab/apps/billsplit/internal/handler"
@@ -65,7 +66,7 @@ func newInferenceRouter(t *testing.T, rates map[string]float64, inferrer handler
 	svc := handler.Services{
 		Auth:        auth,
 		Groups:      service.NewGroupService(st, zaptest.NewLogger(t)),
-		Expenses:    service.NewExpenseService(st, zaptest.NewLogger(t)),
+		Expenses:    service.NewExpenseService(st, time.Hour, zaptest.NewLogger(t)),
 		Settlements: service.NewSettlementService(st, zaptest.NewLogger(t)),
 		Invites:     invites,
 		FXRates:     fxrates.NewCache(st, zaptest.NewLogger(t)),
