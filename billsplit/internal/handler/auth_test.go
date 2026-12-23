@@ -48,6 +48,8 @@ func newTestRouterWithInvites(t *testing.T) (http.Handler, *service.InviteServic
 		Expenses:    service.NewExpenseService(st, time.Hour, zaptest.NewLogger(t)),
 		Settlements: service.NewSettlementService(st, zaptest.NewLogger(t)),
 		Invites:     invites,
+		AuthZ:       service.NewAuthZService(st, zaptest.NewLogger(t)),
+		Users:       service.NewUserService(st, zaptest.NewLogger(t)),
 		Preferences: service.NewPreferencesService(st, zaptest.NewLogger(t)),
 		FXRates:     fxrates.NewCache(st, zaptest.NewLogger(t)),
 	}

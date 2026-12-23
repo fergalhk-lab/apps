@@ -12,14 +12,15 @@ import (
 	"go.uber.org/zap/zaptest"
 )
 
-func setupPreferencesTest(t *testing.T) (*service.AuthService, *service.InviteService, *service.GroupService, *service.PreferencesService) {
+func setupPreferencesTest(t *testing.T) (*service.AuthService, *service.InviteService, *service.GroupService, *service.PreferencesService, *service.UserService) {
 	t.Helper()
 	st := newTestStore(t)
 	auth := service.NewAuthService(st, testutil.NewFakeGoogleVerifier(), "secret", testAuthExpiry, zaptest.NewLogger(t))
 	invites := service.NewInviteService(st, zaptest.NewLogger(t))
 	groups := service.NewGroupService(st, zaptest.NewLogger(t))
 	preferences := service.NewPreferencesService(st, zaptest.NewLogger(t))
-	return auth, invites, groups, preferences
+	users := service.NewUserService(st, zaptest.NewLogger(t))
+	return auth, invites, groups, preferences, users
 }
 
 func registerUsers(t *testing.T, auth *service.AuthService, invites *service.InviteService, names ...string) map[string]string {
@@ -36,18 +37,8 @@ func registerUsers(t *testing.T, auth *service.AuthService, invites *service.Inv
 	return ids
 }
 
-func TestGetPreferences_Default(t *testing.T) {
-	auth, invites, _, preferences := setupPreferencesTest(t)
-	ctx := context.Background()
-	ids := registerUsers(t, auth, invites, "alice")
-
-	prefs, err := preferences.GetPreferences(ctx, ids["alice"])
-	require.NoError(t, err)
-	assert.Equal(t, "", prefs.FavouriteGroupID)
-}
-
 func TestSetPreferences_SetsAndClears(t *testing.T) {
-	auth, invites, groups, preferences := setupPreferencesTest(t)
+	auth, invites, groups, preferences, users := setupPreferencesTest(t)
 	ctx := context.Background()
 	ids := registerUsers(t, auth, invites, "alice")
 	id, err := groups.CreateGroup(ctx, ids["alice"], "Trip", "EUR", []string{})
@@ -56,19 +47,19 @@ func TestSetPreferences_SetsAndClears(t *testing.T) {
 	got, err := preferences.SetPreferences(ctx, ids["alice"], service.UserPreferences{FavouriteGroupID: id})
 	require.NoError(t, err)
 	assert.Equal(t, id, got.FavouriteGroupID)
-	prefs, err := preferences.GetPreferences(ctx, ids["alice"])
+	me, err := users.Me(ctx, ids["alice"])
 	require.NoError(t, err)
-	assert.Equal(t, id, prefs.FavouriteGroupID)
+	assert.Equal(t, id, me.Preferences.FavouriteGroupID)
 
 	_, err = preferences.SetPreferences(ctx, ids["alice"], service.UserPreferences{})
 	require.NoError(t, err)
-	prefs, err = preferences.GetPreferences(ctx, ids["alice"])
+	me, err = users.Me(ctx, ids["alice"])
 	require.NoError(t, err)
-	assert.Equal(t, "", prefs.FavouriteGroupID)
+	assert.Equal(t, "", me.Preferences.FavouriteGroupID)
 }
 
 func TestSetPreferences_NotMember(t *testing.T) {
-	auth, invites, groups, preferences := setupPreferencesTest(t)
+	auth, invites, groups, preferences, users := setupPreferencesTest(t)
 	ctx := context.Background()
 	ids := registerUsers(t, auth, invites, "alice", "bob")
 	bobsGroupID, err := groups.CreateGroup(ctx, ids["bob"], "Trip", "EUR", []string{})
@@ -76,13 +67,13 @@ func TestSetPreferences_NotMember(t *testing.T) {
 
 	_, err = preferences.SetPreferences(ctx, ids["alice"], service.UserPreferences{FavouriteGroupID: bobsGroupID})
 	assert.ErrorIs(t, err, service.ErrNotGroupMember)
-	prefs, err := preferences.GetPreferences(ctx, ids["alice"])
+	me, err := users.Me(ctx, ids["alice"])
 	require.NoError(t, err)
-	assert.Equal(t, "", prefs.FavouriteGroupID)
+	assert.Equal(t, "", me.Preferences.FavouriteGroupID)
 }
 
 func TestSetPreferences_PerUser(t *testing.T) {
-	auth, invites, groups, preferences := setupPreferencesTest(t)
+	auth, invites, groups, preferences, users := setupPreferencesTest(t)
 	ctx := context.Background()
 	ids := registerUsers(t, auth, invites, "alice", "bob")
 	id, err := groups.CreateGroup(ctx, ids["alice"], "Trip", "EUR", []string{ids["bob"]})
@@ -90,25 +81,21 @@ func TestSetPreferences_PerUser(t *testing.T) {
 
 	_, err = preferences.SetPreferences(ctx, ids["alice"], service.UserPreferences{FavouriteGroupID: id})
 	require.NoError(t, err)
-	prefs, err := preferences.GetPreferences(ctx, ids["bob"])
+	me, err := users.Me(ctx, ids["bob"])
 	require.NoError(t, err)
-	assert.Equal(t, "", prefs.FavouriteGroupID)
+	assert.Equal(t, "", me.Preferences.FavouriteGroupID)
 }
 
 func TestPreferences_UnknownUser(t *testing.T) {
-	auth, invites, _, preferences := setupPreferencesTest(t)
+	auth, invites, _, preferences, _ := setupPreferencesTest(t)
 	ctx := context.Background()
 
 	// users.json does not exist yet.
-	_, err := preferences.GetPreferences(ctx, "nobody")
-	assert.ErrorIs(t, err, service.ErrUserNotFound)
-	_, err = preferences.SetPreferences(ctx, "nobody", service.UserPreferences{})
+	_, err := preferences.SetPreferences(ctx, "nobody", service.UserPreferences{})
 	assert.ErrorIs(t, err, service.ErrUserNotFound)
 
 	registerUsers(t, auth, invites, "alice")
 
-	_, err = preferences.GetPreferences(ctx, "nobody")
-	assert.ErrorIs(t, err, service.ErrUserNotFound)
 	_, err = preferences.SetPreferences(ctx, "nobody", service.UserPreferences{})
 	assert.ErrorIs(t, err, service.ErrUserNotFound)
 }

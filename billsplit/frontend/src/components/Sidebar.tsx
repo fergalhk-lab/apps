@@ -14,15 +14,15 @@ interface SidebarProps {
   favouriteGroupId: string
   onToggleFavourite: (groupId: string) => void
   username: string
-  isAdmin: boolean
+  canInvite: boolean
+  canManageUsers: boolean
+  onManageUsers: () => void
   collapsed: boolean
   onToggle: () => void
   onNewGroup: () => void
   onLogout: () => void
   showInvitePanel: boolean
   onToggleInvitePanel: () => void
-  inviteIsAdmin: boolean
-  onSetInviteIsAdmin: (v: boolean) => void
   inviteCode: string
   onGenerateInvite: () => void
   onCopyInvite: () => void
@@ -34,15 +34,15 @@ export default function Sidebar({
   favouriteGroupId,
   onToggleFavourite,
   username,
-  isAdmin,
+  canInvite,
+  canManageUsers,
+  onManageUsers,
   collapsed,
   onToggle,
   onNewGroup,
   onLogout,
   showInvitePanel,
   onToggleInvitePanel,
-  inviteIsAdmin,
-  onSetInviteIsAdmin,
   inviteCode,
   onGenerateInvite,
   onCopyInvite,
@@ -166,45 +166,51 @@ export default function Sidebar({
 
       <Separator />
 
-      {/* Admin invite panel — hidden when collapsed */}
-      {isAdmin && !collapsed && (
-        <div className="px-4 py-2">
-          <button
-            onClick={onToggleInvitePanel}
-            className="text-xs text-muted-foreground hover:text-foreground transition-colors"
-          >
-            Generate invite
-          </button>
-          {showInvitePanel && (
-            <div className="mt-2 space-y-2">
-              <label className="flex items-center gap-2 text-xs">
-                <input
-                  type="checkbox"
-                  checked={inviteIsAdmin}
-                  onChange={e => onSetInviteIsAdmin(e.target.checked)}
-                />
-                Admin invite
-              </label>
-              <Button size="sm" variant="outline" className="w-full text-xs" onClick={onGenerateInvite}>
-                Generate
-              </Button>
-              {inviteCode && (
-                <div className="flex gap-1">
-                  <input
-                    readOnly
-                    value={inviteCode}
-                    className="flex-1 text-xs border rounded px-2 py-1 bg-muted font-mono"
-                  />
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="text-xs px-2"
-                    onClick={onCopyInvite}
-                  >
-                    Copy
+      {/* Invite and user management — hidden when collapsed */}
+      {!collapsed && (canInvite || canManageUsers) && (
+        <div className="px-4 py-2 space-y-2">
+          {canInvite && (
+            <div>
+              <button
+                onClick={onToggleInvitePanel}
+                className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+              >
+                Generate invite
+              </button>
+              {showInvitePanel && (
+                <div className="mt-2 space-y-2">
+                  <Button size="sm" variant="outline" className="w-full text-xs" onClick={onGenerateInvite}>
+                    Generate
                   </Button>
+                  {inviteCode && (
+                    <div className="flex gap-1">
+                      <input
+                        readOnly
+                        value={inviteCode}
+                        className="flex-1 text-xs border rounded px-2 py-1 bg-muted font-mono"
+                      />
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="text-xs px-2"
+                        onClick={onCopyInvite}
+                      >
+                        Copy
+                      </Button>
+                    </div>
+                  )}
                 </div>
               )}
+            </div>
+          )}
+          {canManageUsers && (
+            <div>
+              <button
+                onClick={onManageUsers}
+                className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+              >
+                Manage users
+              </button>
             </div>
           )}
         </div>

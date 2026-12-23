@@ -6,25 +6,24 @@ const BASE = '/api'
 
 export const USER_ID_KEY = 'billsplit_user_id'
 export const USERNAME_KEY = 'billsplit_username'
-export const IS_ADMIN_KEY = 'billsplit_is_admin'
+// Old sessions stored this key. clearIdentity still removes it.
+const LEGACY_IS_ADMIN_KEY = 'billsplit_is_admin'
 
-export function storeIdentity(userId: string, username: string, isAdmin: boolean): void {
+export function storeIdentity(userId: string, username: string): void {
   localStorage.setItem(USER_ID_KEY, userId)
   localStorage.setItem(USERNAME_KEY, username)
-  localStorage.setItem(IS_ADMIN_KEY, String(isAdmin))
 }
 
 export function clearIdentity(): void {
   localStorage.removeItem(USER_ID_KEY)
   localStorage.removeItem(USERNAME_KEY)
-  localStorage.removeItem(IS_ADMIN_KEY)
+  localStorage.removeItem(LEGACY_IS_ADMIN_KEY)
 }
 
-export function getIdentity(): { userId: string; username: string; isAdmin: boolean } {
+export function getIdentity(): { userId: string; username: string } {
   return {
     userId: localStorage.getItem(USER_ID_KEY) ?? '',
     username: localStorage.getItem(USERNAME_KEY) ?? '',
-    isAdmin: localStorage.getItem(IS_ADMIN_KEY) === 'true',
   }
 }
 
@@ -88,9 +87,19 @@ export type EventsResponse = {
   total: number
 }
 
-export type UserSummary = { id: string; username: string }
+export type Permissions = { invite: boolean }
+
+export type UserSummary = { id: string; username: string; isAdmin: boolean; permissions: Permissions }
 
 export type UserPreferences = { favouriteGroupID: string }
+
+export type Me = {
+  id: string
+  username: string
+  isAdmin: boolean
+  permissions: Permissions
+  preferences: UserPreferences
+}
 
 export type CurrenciesResponse = {
   base: string
@@ -123,7 +132,7 @@ export const api = {
     if (!res.ok) {
       throw Object.assign(new Error(data.error || 'Request failed'), { status: res.status })
     }
-    storeIdentity(data.id, data.username, data.isAdmin)
+    storeIdentity(data.id, data.username)
     return { kind: 'signedIn', userId: data.id, username: data.username, isAdmin: data.isAdmin }
   },
 
@@ -137,7 +146,7 @@ export const api = {
       username,
       inviteCode,
     })
-    storeIdentity(res.id, res.username, res.isAdmin)
+    storeIdentity(res.id, res.username)
     return { userId: res.id, username: res.username, isAdmin: res.isAdmin }
   },
 
@@ -146,9 +155,14 @@ export const api = {
     clearIdentity()
   },
 
+  getMe: () => request<Me>('GET', '/me'),
+
   getGroups: () => request<Group[]>('GET', '/groups'),
 
   getUsers: () => request<{ users: UserSummary[] }>('GET', '/users'),
+
+  setUserPermissions: (userId: string, permissions: Permissions) =>
+    request<Permissions>('PUT', `/users/${userId}/permissions`, permissions),
 
   createGroup: (name: string, currency: string, members: string[]) =>
     request<{ id: string }>('POST', '/groups', { name, currency, members }),
@@ -176,12 +190,9 @@ export const api = {
 
   deleteGroup: (id: string) => request<void>('DELETE', `/groups/${id}`),
 
-  generateInvite: (isAdmin: boolean) =>
-    request<{ code: string }>('POST', '/admin/invites', { isAdmin }),
+  generateInvite: () => request<{ code: string }>('POST', '/invites'),
 
   getCurrencies: () => request<CurrenciesResponse>('GET', '/currencies'),
-
-  getPreferences: () => request<UserPreferences>('GET', '/preferences'),
 
   setPreferences: (prefs: UserPreferences) => request<UserPreferences>('PUT', '/preferences', prefs),
 

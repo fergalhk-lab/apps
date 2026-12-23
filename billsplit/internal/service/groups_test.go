@@ -332,16 +332,16 @@ func TestGroupWithMismatchedEventCurrency(t *testing.T) {
 }
 
 // setupFavouriteTest creates group A shared by alice and bob, and group B with alice alone.
-func setupFavouriteTest(t *testing.T) (groups *service.GroupService, preferences *service.PreferencesService, ids map[string]string, idA, idB string) {
+func setupFavouriteTest(t *testing.T) (groups *service.GroupService, preferences *service.PreferencesService, users *service.UserService, ids map[string]string, idA, idB string) {
 	t.Helper()
-	auth, invites, groups, preferences := setupPreferencesTest(t)
+	auth, invites, groups, preferences, users := setupPreferencesTest(t)
 	ctx := context.Background()
 	ids = registerUsers(t, auth, invites, "alice", "bob")
 	idA, err := groups.CreateGroup(ctx, ids["alice"], "A", "EUR", []string{ids["bob"]})
 	require.NoError(t, err)
 	idB, err = groups.CreateGroup(ctx, ids["alice"], "B", "EUR", []string{})
 	require.NoError(t, err)
-	return groups, preferences, ids, idA, idB
+	return groups, preferences, users, ids, idA, idB
 }
 
 func setFavourite(t *testing.T, preferences *service.PreferencesService, userID, groupID string) {
@@ -350,41 +350,41 @@ func setFavourite(t *testing.T, preferences *service.PreferencesService, userID,
 	require.NoError(t, err)
 }
 
-func assertFavourite(t *testing.T, preferences *service.PreferencesService, userID, groupID string) {
+func assertFavourite(t *testing.T, users *service.UserService, userID, groupID string) {
 	t.Helper()
-	prefs, err := preferences.GetPreferences(context.Background(), userID)
+	me, err := users.Me(context.Background(), userID)
 	require.NoError(t, err)
-	assert.Equal(t, groupID, prefs.FavouriteGroupID, "favourite of %s", userID)
+	assert.Equal(t, groupID, me.Preferences.FavouriteGroupID, "favourite of %s", userID)
 }
 
 func TestDeleteGroup_ClearsFavourite(t *testing.T) {
-	groups, preferences, ids, idA, _ := setupFavouriteTest(t)
+	groups, preferences, users, ids, idA, _ := setupFavouriteTest(t)
 	setFavourite(t, preferences, ids["alice"], idA)
 	setFavourite(t, preferences, ids["bob"], idA)
 
 	require.NoError(t, groups.DeleteGroup(context.Background(), idA))
 
-	assertFavourite(t, preferences, ids["alice"], "")
-	assertFavourite(t, preferences, ids["bob"], "")
+	assertFavourite(t, users, ids["alice"], "")
+	assertFavourite(t, users, ids["bob"], "")
 }
 
 func TestDeleteGroup_KeepsOtherFavourite(t *testing.T) {
-	groups, preferences, ids, idA, idB := setupFavouriteTest(t)
+	groups, preferences, users, ids, idA, idB := setupFavouriteTest(t)
 	setFavourite(t, preferences, ids["alice"], idB)
 	setFavourite(t, preferences, ids["bob"], idA)
 
 	require.NoError(t, groups.DeleteGroup(context.Background(), idA))
 
-	assertFavourite(t, preferences, ids["alice"], idB)
+	assertFavourite(t, users, ids["alice"], idB)
 }
 
 func TestLeaveGroup_ClearsOnlyLeaversFavourite(t *testing.T) {
-	groups, preferences, ids, idA, _ := setupFavouriteTest(t)
+	groups, preferences, users, ids, idA, _ := setupFavouriteTest(t)
 	setFavourite(t, preferences, ids["alice"], idA)
 	setFavourite(t, preferences, ids["bob"], idA)
 
 	require.NoError(t, groups.LeaveGroup(context.Background(), idA, ids["bob"]))
 
-	assertFavourite(t, preferences, ids["bob"], "")
-	assertFavourite(t, preferences, ids["alice"], idA)
+	assertFavourite(t, users, ids["bob"], "")
+	assertFavourite(t, users, ids["alice"], idA)
 }

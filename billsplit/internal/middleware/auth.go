@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/fergalhk-lab/apps/billsplit/internal/service"
+	"go.uber.org/zap"
 )
 
 type contextKey string
@@ -49,6 +50,28 @@ func RequireAdmin(auth *service.AuthService, next http.Handler) http.Handler {
 	return RequireAuth(auth, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !IsAdminFromCtx(r) {
 			writeError(w, http.StatusForbidden, "admin access required")
+			return
+		}
+		next.ServeHTTP(w, r)
+	}))
+}
+
+// PermissionCheck reports whether the user can take an action.
+type PermissionCheck func(ctx context.Context, userID string) (bool, error)
+
+// RequirePermission lets a signed-in user through only if check allows it.
+func RequirePermission(auth *service.AuthService, check PermissionCheck, logger *zap.Logger, next http.Handler) http.Handler {
+	logger = logger.Named("middleware.permission")
+	return RequireAuth(auth, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		userID := UserIDFromCtx(r)
+		allowed, err := check(r.Context(), userID)
+		if err != nil {
+			logger.Error("permission check failed", zap.String("userID", userID), zap.Error(err))
+			writeError(w, http.StatusInternalServerError, "permission check failed")
+			return
+		}
+		if !allowed {
+			writeError(w, http.StatusForbidden, "permission denied")
 			return
 		}
 		next.ServeHTTP(w, r)

@@ -1,0 +1,215 @@
+// internal/handler/users_test.go
+package handler_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// newPermissionsTestRouter returns a router with the users admin, bob and carol.
+func newPermissionsTestRouter(t *testing.T) http.Handler {
+	t.Helper()
+	router, invites := newTestRouterWithInvites(t)
+	adminCode, err := invites.GenerateInvite(context.Background(), true)
+	require.NoError(t, err)
+
+	for name, code := range map[string]string{
+		"admin": adminCode,
+		"bob":   newInviteCode(t, invites),
+		"carol": newInviteCode(t, invites),
+	} {
+		rr := postJSON(router, "/api/auth/register", registerBody(name, name, code))
+		require.Equal(t, http.StatusOK, rr.Code, "register %s: %s", name, rr.Body.String())
+	}
+	return router
+}
+
+// serve sends a request with the given session cookie.
+// A nil cookie makes an unauthenticated request.
+func serve(router http.Handler, method, path, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	if cookie != nil {
+		req.AddCookie(cookie)
+	}
+	rr := httptest.NewRecorder()
+	router.ServeHTTP(rr, req)
+	return rr
+}
+
+// setInvitePermission sets a user's invite permission and requires that it succeeds.
+func setInvitePermission(t *testing.T, router http.Handler, admin *http.Cookie, userID string, invite bool) {
+	t.Helper()
+	body, err := json.Marshal(map[string]bool{"invite": invite})
+	require.NoError(t, err)
+	rr := serve(router, http.MethodPut, "/api/users/"+userID+"/permissions", string(body), admin)
+	require.Equal(t, http.StatusOK, rr.Code, "set permissions: %s", rr.Body.String())
+	require.JSONEq(t, string(body), rr.Body.String())
+}
+
+func inviteCodeFrom(t *testing.T, rr *httptest.ResponseRecorder) string {
+	t.Helper()
+	require.Equal(t, http.StatusCreated, rr.Code, "invite: %s", rr.Body.String())
+	var resp map[string]string
+	require.NoError(t, json.NewDecoder(rr.Body).Decode(&resp))
+	require.NotEmpty(t, resp["code"])
+	return resp["code"]
+}
+
+func TestInvites_AdminCanInvite(t *testing.T) {
+	router := newPermissionsTestRouter(t)
+	admin, _ := loginAs(t, router, "admin")
+
+	inviteCodeFrom(t, serve(router, http.MethodPost, "/api/invites", "", admin))
+}
+
+func TestInvites_UserWithoutPermissionGets403(t *testing.T) {
+	router := newPermissionsTestRouter(t)
+	bob, _ := loginAs(t, router, "bob")
+
+	rr := serve(router, http.MethodPost, "/api/invites", "", bob)
+	assert.Equal(t, http.StatusForbidden, rr.Code)
+}
+
+func TestInvites_GrantedUserCanInvite(t *testing.T) {
+	router := newPermissionsTestRouter(t)
+	admin, _ := loginAs(t, router, "admin")
+	bob, bobID := loginAs(t, router, "bob")
+
+	setInvitePermission(t, router, admin, bobID, true)
+
+	inviteCodeFrom(t, serve(router, http.MethodPost, "/api/invites", "", bob))
+}
+
+func TestInvites_RevokeAppliesToExistingSession(t *testing.T) {
+	router := newPermissionsTestRouter(t)
+	admin, _ := loginAs(t, router, "admin")
+	bob, bobID := loginAs(t, router, "bob")
+	setInvitePermission(t, router, admin, bobID, true)
+	inviteCodeFrom(t, serve(router, http.MethodPost, "/api/invites", "", bob))
+
+	setInvitePermission(t, router, admin, bobID, false)
+
+	rr := serve(router, http.MethodPost, "/api/invites", "", bob)
+	assert.Equal(t, http.StatusForbidden, rr.Code)
+}
+
+func TestInvites_BodyCannotMakeAdminInvite(t *testing.T) {
+	router := newPermissionsTestRouter(t)
+	admin, _ := loginAs(t, router, "admin")
+	bob, bobID := loginAs(t, router, "bob")
+	setInvitePermission(t, router, admin, bobID, true)
+
+	code := inviteCodeFrom(t, serve(router, http.MethodPost, "/api/invites", `{"isAdmin":true}`, bob))
+
+	rr := postJSON(router, "/api/auth/register", registerBody("dave", "dave", code))
+	requireSessionResponse(t, rr, "dave") // asserts isAdmin is false
+}
+
+func TestInvites_RequiresAuth(t *testing.T) {
+	router := newPermissionsTestRouter(t)
+
+	rr := serve(router, http.MethodPost, "/api/invites", "", nil)
+	assert.Equal(t, http.StatusUnauthorized, rr.Code)
+}
+
+func TestInvites_OldAdminRouteRemoved(t *testing.T) {
+	router := newPermissionsTestRouter(t)
+	admin, _ := loginAs(t, router, "admin")
+
+	rr := serve(router, http.MethodPost, "/api/admin/invites", `{}`, admin)
+	assert.Equal(t, http.StatusNotFound, rr.Code)
+}
+
+func TestSetPermissions_NonAdminGets403(t *testing.T) {
+	router := newPermissionsTestRouter(t)
+	admin, _ := loginAs(t, router, "admin")
+	bob, bobID := loginAs(t, router, "bob")
+	_, carolID := loginAs(t, router, "carol")
+	path := "/api/users/" + carolID + "/permissions"
+
+	rr := serve(router, http.MethodPut, path, `{"invite":true}`, bob)
+	assert.Equal(t, http.StatusForbidden, rr.Code)
+
+	// The invite permission does not let a user grant permissions.
+	setInvitePermission(t, router, admin, bobID, true)
+	rr = serve(router, http.MethodPut, path, `{"invite":true}`, bob)
+	assert.Equal(t, http.StatusForbidden, rr.Code)
+}
+
+func TestSetPermissions_UnknownUserGets404(t *testing.T) {
+	router := newPermissionsTestRouter(t)
+	admin, _ := loginAs(t, router, "admin")
+
+	rr := serve(router, http.MethodPut, "/api/users/no-such-id/permissions", `{"invite":true}`, admin)
+	assert.Equal(t, http.StatusNotFound, rr.Code)
+	assert.JSONEq(t, `{"error":"user not found"}`, rr.Body.String())
+}
+
+func TestSetPermissions_InvalidBodyGets400(t *testing.T) {
+	router := newPermissionsTestRouter(t)
+	admin, _ := loginAs(t, router, "admin")
+	_, bobID := loginAs(t, router, "bob")
+
+	rr := serve(router, http.MethodPut, "/api/users/"+bobID+"/permissions", `not json`, admin)
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+	assert.JSONEq(t, `{"error":"invalid request body"}`, rr.Body.String())
+}
+
+func TestSetPermissions_EmptyObjectClears(t *testing.T) {
+	router := newPermissionsTestRouter(t)
+	admin, _ := loginAs(t, router, "admin")
+	bob, bobID := loginAs(t, router, "bob")
+	setInvitePermission(t, router, admin, bobID, true)
+
+	rr := serve(router, http.MethodPut, "/api/users/"+bobID+"/permissions", `{}`, admin)
+	assert.Equal(t, http.StatusOK, rr.Code)
+	assert.JSONEq(t, `{"invite":false}`, rr.Body.String())
+
+	rr = serve(router, http.MethodPost, "/api/invites", "", bob)
+	assert.Equal(t, http.StatusForbidden, rr.Code)
+}
+
+func TestMe_ReturnsProfile(t *testing.T) {
+	router := newPermissionsTestRouter(t)
+	admin, _ := loginAs(t, router, "admin")
+	bob, bobID := loginAs(t, router, "bob")
+	setInvitePermission(t, router, admin, bobID, true)
+
+	rr := serve(router, http.MethodGet, "/api/me", "", bob)
+	assert.Equal(t, http.StatusOK, rr.Code)
+	assert.JSONEq(t, `{"id":"`+bobID+`","username":"bob","isAdmin":false,"permissions":{"invite":true},"preferences":{"favouriteGroupID":""}}`, rr.Body.String())
+}
+
+func TestMe_RequiresAuth(t *testing.T) {
+	router := newPermissionsTestRouter(t)
+
+	rr := serve(router, http.MethodGet, "/api/me", "", nil)
+	assert.Equal(t, http.StatusUnauthorized, rr.Code)
+}
+
+func TestListUsers_IncludesPermissions(t *testing.T) {
+	router := newPermissionsTestRouter(t)
+	admin, _ := loginAs(t, router, "admin")
+	bob, bobID := loginAs(t, router, "bob")
+	setInvitePermission(t, router, admin, bobID, true)
+
+	rr := serve(router, http.MethodGet, "/api/users", "", bob)
+	require.Equal(t, http.StatusOK, rr.Code)
+	var resp struct {
+		Users []map[string]any `json:"users"`
+	}
+	require.NoError(t, json.NewDecoder(rr.Body).Decode(&resp))
+	permissions := make(map[any]any, len(resp.Users))
+	for _, u := range resp.Users {
+		permissions[u["username"]] = u["permissions"]
+	}
+	assert.Equal(t, map[string]any{"invite": true}, permissions["bob"])
+}

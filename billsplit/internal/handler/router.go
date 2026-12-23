@@ -18,6 +18,8 @@ type Services struct {
 	Invites     *service.InviteService
 	FXRates     *fxrates.Cache
 	Preferences *service.PreferencesService
+	AuthZ       service.AuthZService
+	Users       *service.UserService
 	// Inference is nil when expense image inference is not configured.
 	Inference ExpenseInferrer
 }
@@ -37,9 +39,10 @@ func NewRouter(svc Services, logger *zap.Logger, secureCookie bool, googleClient
 
 	// Users
 	mux.Handle("GET /api/users", middleware.RequireAuth(svc.Auth, http.HandlerFunc(listUsersHandler(svc.Auth, logger))))
+	mux.Handle("GET /api/me", middleware.RequireAuth(svc.Auth, http.HandlerFunc(meHandler(svc.Users, logger))))
+	mux.Handle("PUT /api/users/{id}/permissions", middleware.RequireAdmin(svc.Auth, http.HandlerFunc(setPermissionsHandler(svc.Users, logger))))
 
 	// Preferences
-	mux.Handle("GET /api/preferences", middleware.RequireAuth(svc.Auth, http.HandlerFunc(getPreferencesHandler(svc.Preferences, logger))))
 	mux.Handle("PUT /api/preferences", middleware.RequireAuth(svc.Auth, http.HandlerFunc(putPreferencesHandler(svc.Preferences, logger))))
 
 	// Groups
@@ -67,8 +70,8 @@ func NewRouter(svc Services, logger *zap.Logger, secureCookie bool, googleClient
 	// Delete group
 	mux.Handle("DELETE /api/groups/{id}", middleware.RequireAuth(svc.Auth, http.HandlerFunc(deleteGroupHandler(svc.Groups, logger))))
 
-	// Admin
-	mux.Handle("POST /api/admin/invites", middleware.RequireAdmin(svc.Auth, http.HandlerFunc(generateInviteHandler(svc.Invites, logger))))
+	// Invites
+	mux.Handle("POST /api/invites", middleware.RequirePermission(svc.Auth, svc.AuthZ.Invite, logger, http.HandlerFunc(generateInviteHandler(svc.Invites, logger))))
 
 	return mux
 }
