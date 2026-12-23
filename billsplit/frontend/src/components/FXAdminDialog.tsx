@@ -64,7 +64,7 @@ export default function FXAdminDialog({ onClose }: Props) {
               </div>
             </>
           )}
-          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          {error && <p role="alert" className="text-sm text-negative">{error}</p>}
         </DialogBody>
       </DialogContent>
     </Dialog>
