@@ -1,7 +1,7 @@
 // frontend/src/components/Sidebar.tsx
 import { type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { Sun, Moon, Monitor, Plus, ChevronLeft, ChevronRight, User, Star } from 'lucide-react'
+import { Sun, Moon, Monitor, Plus, ChevronLeft, ChevronRight, LogOut, Star } from 'lucide-react'
 import { type Group } from '@/api'
 import { formatSigned } from '@/lib/money'
 import { cn, iconTarget } from '@/lib/utils'
@@ -215,16 +215,16 @@ export function NavContent({
         </div>
       )}
 
-      {/* Bottom: username + theme toggle */}
+      {/* Bottom: username, logout and theme toggle */}
       {collapsed ? (
         <div className="flex flex-col items-center py-1 gap-1">
           <button
             onClick={onLogout}
-            title={username}
-            aria-label={`Log out ${username}`}
+            title="Log out"
+            aria-label="Log out"
             className={cn(iconTarget, 'rounded text-muted-foreground hover:text-foreground transition-colors')}
           >
-            <User className="h-4 w-4" />
+            <LogOut className="h-4 w-4" />
           </button>
           <button
             onClick={cycleTheme}
@@ -236,17 +236,17 @@ export function NavContent({
           </button>
         </div>
       ) : (
-        <div className="pl-4 pr-2 coarse:pr-0.5 py-1.5 coarse:py-1 flex items-center justify-between">
-          <button
-            onClick={onLogout}
-            aria-label={`Log out ${username}`}
-            className="min-h-6 coarse:min-h-11 coarse:min-w-11 text-left text-sm text-muted-foreground hover:text-foreground transition-colors truncate"
-          >
+        <div className="pl-4 pr-2 coarse:pr-0.5 py-1.5 coarse:py-1 flex items-center gap-1">
+          <span title={username} className="flex-1 min-w-0 truncate text-sm text-muted-foreground">
             {username}
-          </button>
+          </span>
+          <Button variant="ghost" size="sm" onClick={onLogout} className="shrink-0 px-2 text-muted-foreground">
+            <LogOut className="mr-1.5 h-4 w-4" />
+            Log out
+          </Button>
           <button
             onClick={cycleTheme}
-            className={cn(iconTarget, 'ml-2 rounded text-muted-foreground hover:text-foreground transition-colors')}
+            className={cn(iconTarget, 'rounded text-muted-foreground hover:text-foreground transition-colors')}
             title={`Theme: ${theme}`}
             aria-label={`Switch theme (current: ${theme})`}
           >

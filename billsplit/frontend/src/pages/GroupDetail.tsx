@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import AddExpenseModal from '@/components/AddExpenseModal'
 import AddSettlementModal from '@/components/AddSettlementModal'
+import ConfirmDialog from '@/components/ConfirmDialog'
 import { type ShellContext } from '@/components/AppShell'
 
 const LIMIT = 20
@@ -24,6 +25,8 @@ export default function GroupDetail() {
   const [showExpense, setShowExpense] = useState(false)
   const [showSettlement, setShowSettlement] = useState(false)
   const [settlementPrefill, setSettlementPrefill] = useState<Settlement | null>(null)
+  const [expenseToCancel, setExpenseToCancel] = useState<GroupEvent | null>(null)
+  const [confirmDeleteGroup, setConfirmDeleteGroup] = useState(false)
 
   const navigate = useNavigate()
   const hasOutstandingBalances = Object.values(group?.balances ?? {}).some(b => b.amount !== 0)
@@ -210,7 +213,7 @@ export default function GroupDetail() {
                           <Button
                             size="sm"
                             variant="destructive"
-                            onClick={ev => { ev.stopPropagation(); handleDeleteExpense(e.id) }}
+                            onClick={ev => { ev.stopPropagation(); setExpenseToCancel(e) }}
                           >
                             Cancel expense
                           </Button>
@@ -264,10 +267,32 @@ export default function GroupDetail() {
             ? 'Settle all balances before you delete this group.'
             : 'This removes the group and its history for all members.'}
         </p>
-        <Button variant="destructive" disabled={hasOutstandingBalances} onClick={handleDeleteGroup}>
+        <Button variant="destructive" disabled={hasOutstandingBalances} onClick={() => setConfirmDeleteGroup(true)}>
           Delete group
         </Button>
       </section>
+
+      {confirmDeleteGroup && (
+        <ConfirmDialog
+          title="Delete this group?"
+          description={`This removes "${group.name}" and its history for all members. You cannot undo this.`}
+          confirmLabel="Delete group"
+          destructive
+          onConfirm={async () => { await handleDeleteGroup(); setConfirmDeleteGroup(false) }}
+          onCancel={() => setConfirmDeleteGroup(false)}
+        />
+      )}
+      {expenseToCancel && (
+        <ConfirmDialog
+          title="Cancel this expense?"
+          description={`This removes "${expenseToCancel.description}" (${expenseToCancel.amount && formatMoney(expenseToCancel.amount)}) from the group and updates the balances.`}
+          confirmLabel="Cancel expense"
+          cancelLabel="Keep expense"
+          destructive
+          onConfirm={async () => { await handleDeleteExpense(expenseToCancel.id); setExpenseToCancel(null) }}
+          onCancel={() => setExpenseToCancel(null)}
+        />
+      )}
 
       {showExpense && (
         <AddExpenseModal
