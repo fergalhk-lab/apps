@@ -158,6 +158,25 @@ func TestListEvents_ReversedQueryParam(t *testing.T) {
 	}
 }
 
+func TestCancelExpense_NotCreatorReturns403(t *testing.T) {
+	router, groupID := newTestRouterWithFXRates(t, map[string]float64{"USD": 1.0, "EUR": 0.9})
+	aliceCookie, aliceID := loginAs(t, router, "alice")
+	bobCookie, bobID := loginAs(t, router, "bob")
+
+	eventID := addExpense(t, router, aliceCookie, groupID, "Dinner", aliceID, bobID)
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/groups/"+groupID+"/expenses/"+eventID, nil)
+	req.AddCookie(bobCookie)
+	rr := httptest.NewRecorder()
+	router.ServeHTTP(rr, req)
+
+	require.Equal(t, http.StatusForbidden, rr.Code, "body: %s", rr.Body.String())
+	assert.Contains(t, rr.Body.String(), "only the user who added this expense can cancel it")
+
+	count, _ := listEvents(t, router, aliceCookie, groupID, "")
+	assert.Equal(t, 1, count, "the expense must still be active")
+}
+
 // tripUsers holds the user IDs of the two members of the test group.
 type tripUsers struct{ alice, bob string }
 

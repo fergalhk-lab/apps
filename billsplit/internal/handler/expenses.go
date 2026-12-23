@@ -142,6 +142,10 @@ func cancelExpenseHandler(expenses *service.ExpenseService) http.HandlerFunc {
 				writeError(w, http.StatusNotFound, "event not found")
 				return
 			}
+			if errors.Is(err, service.ErrNotExpenseCreator) {
+				writeError(w, http.StatusForbidden, err.Error())
+				return
+			}
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
