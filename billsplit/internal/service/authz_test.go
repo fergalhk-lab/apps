@@ -1,0 +1,79 @@
+// billsplit/internal/service/authz_test.go
+package service_test
+
+import (
+	"context"
+	"testing"
+
+	"github.com/fergalhk-lab/apps/billsplit/internal/domain"
+	"github.com/fergalhk-lab/apps/billsplit/internal/service"
+	"github.com/fergalhk-lab/apps/billsplit/internal/testutil"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/zap/zaptest"
+)
+
+func TestAuthZInvite(t *testing.T) {
+	st := newTestStore(t)
+	logger := zaptest.NewLogger(t)
+	auth := service.NewAuthService(st, testutil.NewFakeGoogleVerifier(), "secret", testAuthExpiry, logger)
+	invites := service.NewInviteService(st, logger)
+	users := service.NewUserService(st, logger)
+	authz := service.NewAuthZService(st, logger)
+	ctx := context.Background()
+
+	code, err := invites.GenerateInvite(ctx, true)
+	require.NoError(t, err)
+	alice, err := auth.RegisterWithGoogle(ctx, "alice", "alice", code)
+	require.NoError(t, err)
+	ids := registerUsers(t, auth, invites, "bob", "carol")
+	_, err = users.SetPermissions(ctx, ids["bob"], domain.Permissions{Invite: true})
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name   string
+		userID string
+		want   bool
+	}{
+		{"admin without the permission", alice.Claims.UserID, true},
+		{"user with the permission", ids["bob"], true},
+		{"user without the permission", ids["carol"], false},
+		{"unknown user", "no-such-id", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := authz.Invite(ctx, tc.userID)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestAuthZInvite_EmptyStore(t *testing.T) {
+	authz := service.NewAuthZService(newTestStore(t), zaptest.NewLogger(t))
+
+	got, err := authz.Invite(context.Background(), "x")
+	require.NoError(t, err)
+	assert.False(t, got)
+}
+
+func TestAuthZInvite_RecordWithoutPermissionsField(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	require.NoError(t, st.ForceWriteObject(ctx, "users.json",
+		[]byte(`{"users":[{"id":"u1","username":"old","groupIds":[],"isAdmin":false}],"invites":[]}`)))
+	authz := service.NewAuthZService(st, zaptest.NewLogger(t))
+
+	got, err := authz.Invite(ctx, "u1")
+	require.NoError(t, err)
+	assert.False(t, got)
+}
+
+func TestAuthZInvite_CorruptData(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	require.NoError(t, st.ForceWriteObject(ctx, "users.json", []byte(`{`)))
+	authz := service.NewAuthZService(st, zaptest.NewLogger(t))
+
+	_, err := authz.Invite(ctx, "u1")
+	require.Error(t, err)
+}
