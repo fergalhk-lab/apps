@@ -46,12 +46,11 @@ func TestRequireAuth_ValidCookie_Passes(t *testing.T) {
 	assert.Equal(t, http.StatusOK, rr.Code)
 }
 
-func TestRequireAuth_ValidCookie_SetsUsernameInContext(t *testing.T) {
+func TestRequireAuth_ValidCookie_SetsUserIDInContext(t *testing.T) {
 	auth, sess := setupAuth(t)
-	var gotUserID, gotUsername string
+	var gotUserID string
 	handler := middleware.RequireAuth(auth, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotUserID = middleware.UserIDFromCtx(r)
-		gotUsername = middleware.UsernameFromCtx(r)
 		w.WriteHeader(http.StatusOK)
 	}))
 
@@ -62,7 +61,6 @@ func TestRequireAuth_ValidCookie_SetsUsernameInContext(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, rr.Code)
 	assert.Equal(t, sess.Claims.UserID, gotUserID)
-	assert.Equal(t, "alice", gotUsername)
 }
 
 func TestRequireAuth_NoCookie_Returns401(t *testing.T) {

@@ -25,8 +25,8 @@ func addSettlementHandler(settlements *service.SettlementService) http.HandlerFu
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		username := middleware.UsernameFromCtx(r)
-		if err := settlements.AddSettlement(r.Context(), groupID, username, req.From, req.To, req.Amount); err != nil {
+		userID := middleware.UserIDFromCtx(r)
+		if err := settlements.AddSettlement(r.Context(), groupID, userID, req.From, req.To, req.Amount); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}

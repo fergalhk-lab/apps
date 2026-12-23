@@ -13,18 +13,12 @@ type contextKey string
 
 const (
 	ctxUserID         contextKey = "userID"
-	ctxUsername       contextKey = "username"
 	ctxIsAdmin        contextKey = "isAdmin"
 	SessionCookieName            = "session"
 )
 
 func UserIDFromCtx(r *http.Request) string {
 	v, _ := r.Context().Value(ctxUserID).(string)
-	return v
-}
-
-func UsernameFromCtx(r *http.Request) string {
-	v, _ := r.Context().Value(ctxUsername).(string)
 	return v
 }
 
@@ -46,7 +40,6 @@ func RequireAuth(auth *service.AuthService, next http.Handler) http.Handler {
 			return
 		}
 		ctx := context.WithValue(r.Context(), ctxUserID, claims.UserID)
-		ctx = context.WithValue(ctx, ctxUsername, claims.Username)
 		ctx = context.WithValue(ctx, ctxIsAdmin, claims.IsAdmin)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})

@@ -29,7 +29,7 @@ type GroupSummary struct {
 type GroupDetail struct {
 	ID          string                 `json:"id"`
 	Name        string                 `json:"name"`
-	Members     []string               `json:"members"`
+	Members     []domain.Member        `json:"members"`
 	Currency    string                 `json:"currency"`
 	Balances    map[string]money.Money `json:"balances"`
 	Settlements []domain.Settlement    `json:"settlements"`
@@ -44,12 +44,12 @@ func NewGroupService(s store.Store, logger *zap.Logger) *GroupService {
 	return &GroupService{store: s, logger: logger.Named("service.groups")}
 }
 
-func (gs *GroupService) CreateGroup(ctx context.Context, creatorUsername, name, currency string, otherMembers []string) (string, error) {
+func (gs *GroupService) CreateGroup(ctx context.Context, creatorID, name, currency string, otherMemberIDs []string) (string, error) {
 	if money.New(0, currency).Validate() != nil {
 		return "", fmt.Errorf("%w %q", ErrInvalidCurrency, currency)
 	}
 
-	allMembers := append([]string{creatorUsername}, otherMembers...)
+	allMembers := append([]string{creatorID}, otherMemberIDs...)
 
 	if err := validateNoDuplicates(allMembers); err != nil {
 		return "", err
@@ -92,7 +92,7 @@ func (gs *GroupService) CreateGroup(ctx context.Context, creatorUsername, name, 
 		}
 		for i := range ud.Users {
 			for _, m := range allMembers {
-				if ud.Users[i].Username == m {
+				if ud.Users[i].ID == m {
 					ud.Users[i].GroupIDs = append(ud.Users[i].GroupIDs, groupID)
 				}
 			}
@@ -105,7 +105,7 @@ func (gs *GroupService) CreateGroup(ctx context.Context, creatorUsername, name, 
 	return groupID, nil
 }
 
-func (gs *GroupService) ListGroups(ctx context.Context, username string) ([]GroupSummary, error) {
+func (gs *GroupService) ListGroups(ctx context.Context, userID string) ([]GroupSummary, error) {
 	data, _, err := gs.store.ReadObject(ctx, usersKey)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, nil
@@ -120,7 +120,7 @@ func (gs *GroupService) ListGroups(ctx context.Context, username string) ([]Grou
 
 	var groupIDs []string
 	for _, u := range ud.Users {
-		if u.Username == username {
+		if u.ID == userID {
 			groupIDs = u.GroupIDs
 			break
 		}
@@ -142,7 +142,7 @@ func (gs *GroupService) ListGroups(ctx context.Context, username string) ([]Grou
 			ID:         id,
 			Name:       g.Name,
 			Currency:   g.Currency,
-			NetBalance: balances[username],
+			NetBalance: balances[userID],
 		})
 	}
 	return summaries, nil
@@ -153,6 +153,10 @@ func (gs *GroupService) GetGroup(ctx context.Context, groupID string) (*GroupDet
 	if err != nil {
 		return nil, err
 	}
+	members, err := gs.resolveMembers(ctx, g.Members)
+	if err != nil {
+		return nil, err
+	}
 	balances, err := domain.ComputeBalances(g)
 	if err != nil {
 		return nil, err
@@ -160,14 +164,14 @@ func (gs *GroupService) GetGroup(ctx context.Context, groupID string) (*GroupDet
 	return &GroupDetail{
 		ID:          groupID,
 		Name:        g.Name,
-		Members:     g.Members,
+		Members:     members,
 		Currency:    g.Currency,
 		Balances:    balances,
 		Settlements: domain.ComputeSettlements(balances),
 	}, nil
 }
 
-func (gs *GroupService) LeaveGroup(ctx context.Context, groupID, username string) error {
+func (gs *GroupService) LeaveGroup(ctx context.Context, groupID, userID string) error {
 	// Check balance is zero
 	g, err := gs.readGroup(ctx, groupID)
 	if err != nil {
@@ -177,7 +181,7 @@ func (gs *GroupService) LeaveGroup(ctx context.Context, groupID, username string
 	if err != nil {
 		return err
 	}
-	if b := balances[username]; b.Amount != 0 {
+	if b := balances[userID]; b.Amount != 0 {
 		return fmt.Errorf("cannot leave: outstanding balance of %s", b)
 	}
 
@@ -188,7 +192,7 @@ func (gs *GroupService) LeaveGroup(ctx context.Context, groupID, username string
 			return nil, err
 		}
 		for i := range ud.Users {
-			if ud.Users[i].Username == username {
+			if ud.Users[i].ID == userID {
 				ud.Users[i].GroupIDs = removeString(ud.Users[i].GroupIDs, groupID)
 			}
 		}
@@ -238,6 +242,32 @@ func (gs *GroupService) readGroup(ctx context.Context, groupID string) (domain.G
 	return g, json.Unmarshal(data, &g)
 }
 
+// resolveMembers pairs each member ID with its username, keeping the order of
+// ids. An ID with no user record is used as its own username.
+func (gs *GroupService) resolveMembers(ctx context.Context, ids []string) ([]domain.Member, error) {
+	data, _, err := gs.store.ReadObject(ctx, usersKey)
+	if err != nil {
+		return nil, err
+	}
+	var ud domain.UsersData
+	if err := json.Unmarshal(data, &ud); err != nil {
+		return nil, err
+	}
+	usernames := make(map[string]string, len(ud.Users))
+	for _, u := range ud.Users {
+		usernames[u.ID] = u.Username
+	}
+	members := make([]domain.Member, len(ids))
+	for i, id := range ids {
+		username, ok := usernames[id]
+		if !ok {
+			username = id
+		}
+		members[i] = domain.Member{ID: id, Username: username}
+	}
+	return members, nil
+}
+
 func (gs *GroupService) validateMembersExist(ctx context.Context, members []string) error {
 	data, _, err := gs.store.ReadObject(ctx, usersKey)
 	if errors.Is(err, store.ErrNotFound) {
@@ -252,7 +282,7 @@ func (gs *GroupService) validateMembersExist(ctx context.Context, members []stri
 	}
 	known := make(map[string]struct{}, len(ud.Users))
 	for _, u := range ud.Users {
-		known[u.Username] = struct{}{}
+		known[u.ID] = struct{}{}
 	}
 	var missing []string
 	for _, m := range members {

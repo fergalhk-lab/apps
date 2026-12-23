@@ -22,8 +22,8 @@ func createGroupHandler(groups *service.GroupService, logger *zap.Logger) http.H
 			writeError(w, http.StatusBadRequest, "invalid request body")
 			return
 		}
-		username := middleware.UsernameFromCtx(r)
-		id, err := groups.CreateGroup(r.Context(), username, req.Name, req.Currency, req.Members)
+		userID := middleware.UserIDFromCtx(r)
+		id, err := groups.CreateGroup(r.Context(), userID, req.Name, req.Currency, req.Members)
 		if err != nil {
 			if errors.Is(err, service.ErrUnknownMembers) {
 				writeError(w, http.StatusBadRequest, err.Error())
@@ -47,8 +47,8 @@ func createGroupHandler(groups *service.GroupService, logger *zap.Logger) http.H
 
 func listGroupsHandler(groups *service.GroupService, logger *zap.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		username := middleware.UsernameFromCtx(r)
-		list, err := groups.ListGroups(r.Context(), username)
+		userID := middleware.UserIDFromCtx(r)
+		list, err := groups.ListGroups(r.Context(), userID)
 		if err != nil {
 			logger.Error("list groups failed", zap.Error(err))
 			writeError(w, http.StatusInternalServerError, "failed to list groups")
@@ -78,12 +78,12 @@ func getGroupHandler(groups *service.GroupService, logger *zap.Logger) http.Hand
 func leaveGroupHandler(groups *service.GroupService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		groupID := r.PathValue("id")
-		username := r.PathValue("username")
-		if username != middleware.UsernameFromCtx(r) {
+		userID := r.PathValue("userId")
+		if userID != middleware.UserIDFromCtx(r) {
 			writeError(w, http.StatusForbidden, "can only remove yourself from a group")
 			return
 		}
-		if err := groups.LeaveGroup(r.Context(), groupID, username); err != nil {
+		if err := groups.LeaveGroup(r.Context(), groupID, userID); err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				writeError(w, http.StatusNotFound, "group not found")
 				return

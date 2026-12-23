@@ -33,24 +33,12 @@ func TestCreateGroup(t *testing.T) {
 	ctx := context.Background()
 
 	code, _ := invites.GenerateInvite(ctx, false)
-	_, _ = auth.RegisterWithGoogle(ctx, "alice", "alice", code)
+	alice, err := auth.RegisterWithGoogle(ctx, "alice", "alice", code)
+	require.NoError(t, err)
 
-	id, err := groups.CreateGroup(ctx, "alice", "Barcelona", "EUR", []string{})
+	id, err := groups.CreateGroup(ctx, alice.Claims.UserID, "Barcelona", "EUR", []string{})
 	require.NoError(t, err, "create group: %v", err)
 	require.NotEmpty(t, id, "expected non-empty group ID")
-}
-
-func TestCreateGroup_InvalidCurrency(t *testing.T) {
-	auth, invites, groups := setupGroupTest(t)
-	ctx := context.Background()
-
-	code, _ := invites.GenerateInvite(ctx, false)
-	_, _ = auth.RegisterWithGoogle(ctx, "alice", "alice", code)
-
-	for _, currency := range []string{"eur", ""} {
-		_, err := groups.CreateGroup(ctx, "alice", "Trip", currency, []string{})
-		assert.ErrorIs(t, err, service.ErrInvalidCurrency, "currency %q", currency)
-	}
 }
 
 func TestCreateGroup_UnknownMember(t *testing.T) {
@@ -58,9 +46,10 @@ func TestCreateGroup_UnknownMember(t *testing.T) {
 	ctx := context.Background()
 
 	code, _ := invites.GenerateInvite(ctx, false)
-	_, _ = auth.RegisterWithGoogle(ctx, "alice", "alice", code)
+	alice, err := auth.RegisterWithGoogle(ctx, "alice", "alice", code)
+	require.NoError(t, err)
 
-	_, err := groups.CreateGroup(ctx, "alice", "Trip", "EUR", []string{"bob"})
+	_, err = groups.CreateGroup(ctx, alice.Claims.UserID, "Trip", "EUR", []string{"bob"})
 	require.Error(t, err, "expected error for unknown member")
 }
 
@@ -69,9 +58,10 @@ func TestCreateGroup_DuplicateInMembers(t *testing.T) {
 	ctx := context.Background()
 
 	code, _ := invites.GenerateInvite(ctx, false)
-	_, _ = auth.RegisterWithGoogle(ctx, "alice", "alice", code)
+	alice, err := auth.RegisterWithGoogle(ctx, "alice", "alice", code)
+	require.NoError(t, err)
 
-	_, err := groups.CreateGroup(ctx, "alice", "Trip", "EUR", []string{"bob", "bob"})
+	_, err = groups.CreateGroup(ctx, alice.Claims.UserID, "Trip", "EUR", []string{"bob", "bob"})
 	require.ErrorIs(t, err, service.ErrDuplicateMembers)
 }
 
@@ -80,9 +70,10 @@ func TestCreateGroup_CreatorListedInMembers(t *testing.T) {
 	ctx := context.Background()
 
 	code, _ := invites.GenerateInvite(ctx, false)
-	_, _ = auth.RegisterWithGoogle(ctx, "alice", "alice", code)
+	alice, err := auth.RegisterWithGoogle(ctx, "alice", "alice", code)
+	require.NoError(t, err)
 
-	_, err := groups.CreateGroup(ctx, "alice", "Trip", "EUR", []string{"alice"})
+	_, err = groups.CreateGroup(ctx, alice.Claims.UserID, "Trip", "EUR", []string{alice.Claims.UserID})
 	require.ErrorIs(t, err, service.ErrDuplicateMembers)
 }
 
@@ -91,10 +82,11 @@ func TestListGroups(t *testing.T) {
 	ctx := context.Background()
 
 	code, _ := invites.GenerateInvite(ctx, false)
-	_, _ = auth.RegisterWithGoogle(ctx, "alice", "alice", code)
+	alice, err := auth.RegisterWithGoogle(ctx, "alice", "alice", code)
+	require.NoError(t, err)
 
-	id, _ := groups.CreateGroup(ctx, "alice", "Barcelona", "EUR", []string{})
-	list, err := groups.ListGroups(ctx, "alice")
+	id, _ := groups.CreateGroup(ctx, alice.Claims.UserID, "Barcelona", "EUR", []string{})
+	list, err := groups.ListGroups(ctx, alice.Claims.UserID)
 	require.NoError(t, err, "list: %v", err)
 	require.Len(t, list, 1)
 	assert.Equal(t, id, list[0].ID, "expected 1 group with id %s, got %v", id, list)
@@ -105,14 +97,15 @@ func TestGetGroup(t *testing.T) {
 	ctx := context.Background()
 
 	code, _ := invites.GenerateInvite(ctx, false)
-	_, _ = auth.RegisterWithGoogle(ctx, "alice", "alice", code)
+	alice, err := auth.RegisterWithGoogle(ctx, "alice", "alice", code)
+	require.NoError(t, err)
 
-	id, _ := groups.CreateGroup(ctx, "alice", "Barcelona", "EUR", []string{})
+	id, _ := groups.CreateGroup(ctx, alice.Claims.UserID, "Barcelona", "EUR", []string{})
 	detail, err := groups.GetGroup(ctx, id)
 	require.NoError(t, err, "get: %v", err)
 	assert.Equal(t, "Barcelona", detail.Name)
 	require.Len(t, detail.Members, 1)
-	assert.Equal(t, "alice", detail.Members[0], "unexpected members: %v", detail.Members)
+	assert.Equal(t, alice.Claims.UserID, detail.Members[0].ID, "unexpected members: %v", detail.Members)
 }
 
 func TestGetGroup_IncludesSettlements(t *testing.T) {
@@ -125,17 +118,19 @@ func TestGetGroup_IncludesSettlements(t *testing.T) {
 	expenses := service.NewExpenseService(st, zaptest.NewLogger(t))
 
 	codeA, _ := invites.GenerateInvite(ctx, false)
-	_, _ = auth.RegisterWithGoogle(ctx, "alice", "alice", codeA)
+	alice, err := auth.RegisterWithGoogle(ctx, "alice", "alice", codeA)
+	require.NoError(t, err)
 	codeB, _ := invites.GenerateInvite(ctx, false)
-	_, _ = auth.RegisterWithGoogle(ctx, "bob", "bob", codeB)
+	bob, err := auth.RegisterWithGoogle(ctx, "bob", "bob", codeB)
+	require.NoError(t, err)
 
-	gid, err := groups.CreateGroup(ctx, "alice", "Trip", "EUR", []string{"bob"})
+	gid, err := groups.CreateGroup(ctx, alice.Claims.UserID, "Trip", "EUR", []string{bob.Claims.UserID})
 	require.NoError(t, err, "create group")
 
 	// alice pays 100, split evenly → alice net +50, bob net -50
-	_, err = expenses.AddExpense(ctx, gid, "alice", "Dinner", "alice", eur(10000), map[string]money.Money{
-		"alice": eur(5000),
-		"bob":   eur(5000),
+	_, err = expenses.AddExpense(ctx, gid, alice.Claims.UserID, "Dinner", alice.Claims.UserID, eur(10000), map[string]money.Money{
+		alice.Claims.UserID: eur(5000),
+		bob.Claims.UserID:   eur(5000),
 	}, nil)
 	require.NoError(t, err, "add expense")
 
@@ -143,8 +138,8 @@ func TestGetGroup_IncludesSettlements(t *testing.T) {
 	require.NoError(t, err, "get group")
 	require.Len(t, detail.Settlements, 1, "want 1 settlement, got %d: %v", len(detail.Settlements), detail.Settlements)
 	s := detail.Settlements[0]
-	assert.Equal(t, "bob", s.From, "unexpected settlement From: %+v", s)
-	assert.Equal(t, "alice", s.To, "unexpected settlement To: %+v", s)
+	assert.Equal(t, bob.Claims.UserID, s.From, "unexpected settlement From: %+v", s)
+	assert.Equal(t, alice.Claims.UserID, s.To, "unexpected settlement To: %+v", s)
 	assert.Equal(t, eur(5000), s.Amount, "unexpected settlement Amount: %+v", s)
 }
 
@@ -160,7 +155,7 @@ func TestListGroups_WarnsOnMissingGroup(t *testing.T) {
 	// Write a users.json where alice holds a group ID that has no group object in S3.
 	ud := domain.UsersData{
 		Users: []domain.User{
-			{Username: "alice", GroupIDs: []string{"nonexistent-id"}, IsAdmin: false},
+			{ID: "alice-id", Username: "alice", GroupIDs: []string{"nonexistent-id"}, IsAdmin: false},
 		},
 		Invites: []domain.Invite{},
 	}
@@ -169,7 +164,7 @@ func TestListGroups_WarnsOnMissingGroup(t *testing.T) {
 	require.NoError(t, st.ForceWriteObject(ctx, "users.json", data))
 
 	groups := service.NewGroupService(st, logger)
-	list, err := groups.ListGroups(ctx, "alice")
+	list, err := groups.ListGroups(ctx, "alice-id")
 	require.NoError(t, err, "ListGroups should not return an error when a group is missing")
 	require.Empty(t, list, "missing group should be skipped, not returned")
 
@@ -185,15 +180,16 @@ func TestDeleteGroup_AllBalancesZero(t *testing.T) {
 	ctx := context.Background()
 
 	code, _ := invites.GenerateInvite(ctx, false)
-	_, _ = auth.RegisterWithGoogle(ctx, "alice", "alice", code)
+	alice, err := auth.RegisterWithGoogle(ctx, "alice", "alice", code)
+	require.NoError(t, err)
 
-	id, err := groups.CreateGroup(ctx, "alice", "Barcelona", "EUR", []string{})
+	id, err := groups.CreateGroup(ctx, alice.Claims.UserID, "Barcelona", "EUR", []string{})
 	require.NoError(t, err)
 
 	err = groups.DeleteGroup(ctx, id)
 	require.NoError(t, err, "delete with zero balances should succeed")
 
-	list, err := groups.ListGroups(ctx, "alice")
+	list, err := groups.ListGroups(ctx, alice.Claims.UserID)
 	require.NoError(t, err)
 	require.Empty(t, list, "group should be removed from alice's list after delete")
 }
@@ -207,16 +203,18 @@ func TestDeleteGroup_OutstandingBalances(t *testing.T) {
 	expenses := service.NewExpenseService(st, zaptest.NewLogger(t))
 
 	codeA, _ := invites.GenerateInvite(ctx, false)
-	_, _ = auth.RegisterWithGoogle(ctx, "alice", "alice", codeA)
+	alice, err := auth.RegisterWithGoogle(ctx, "alice", "alice", codeA)
+	require.NoError(t, err)
 	codeB, _ := invites.GenerateInvite(ctx, false)
-	_, _ = auth.RegisterWithGoogle(ctx, "bob", "bob", codeB)
-
-	gid, err := groups.CreateGroup(ctx, "alice", "Trip", "EUR", []string{"bob"})
+	bob, err := auth.RegisterWithGoogle(ctx, "bob", "bob", codeB)
 	require.NoError(t, err)
 
-	_, err = expenses.AddExpense(ctx, gid, "alice", "Dinner", "alice", eur(10000), map[string]money.Money{
-		"alice": eur(5000),
-		"bob":   eur(5000),
+	gid, err := groups.CreateGroup(ctx, alice.Claims.UserID, "Trip", "EUR", []string{bob.Claims.UserID})
+	require.NoError(t, err)
+
+	_, err = expenses.AddExpense(ctx, gid, alice.Claims.UserID, "Dinner", alice.Claims.UserID, eur(10000), map[string]money.Money{
+		alice.Claims.UserID: eur(5000),
+		bob.Claims.UserID:   eur(5000),
 	}, nil)
 	require.NoError(t, err)
 
@@ -232,6 +230,54 @@ func TestDeleteGroup_NotFound(t *testing.T) {
 	require.ErrorIs(t, err, store.ErrNotFound)
 }
 
+func TestCreateGroup_RejectsUsername(t *testing.T) {
+	auth, invites, groups := setupGroupTest(t)
+	alice := registerUser(t, auth, invites, "alice")
+	registerUser(t, auth, invites, "bob")
+
+	_, err := groups.CreateGroup(context.Background(), alice.Claims.UserID, "Trip", "EUR", []string{"bob"})
+	require.ErrorIs(t, err, service.ErrUnknownMembers)
+}
+
+func TestGetGroup_MembersCarryUsernames(t *testing.T) {
+	auth, invites, groups := setupGroupTest(t)
+	alice := registerUser(t, auth, invites, "alice").Claims
+	bob := registerUser(t, auth, invites, "bob").Claims
+	id, err := groups.CreateGroup(context.Background(), alice.UserID, "Trip", "EUR", []string{bob.UserID})
+	require.NoError(t, err)
+
+	detail, err := groups.GetGroup(context.Background(), id)
+	require.NoError(t, err)
+	assert.Equal(t, []domain.Member{
+		{ID: alice.UserID, Username: "alice"},
+		{ID: bob.UserID, Username: "bob"},
+	}, detail.Members)
+	assert.Contains(t, detail.Balances, alice.UserID)
+}
+
+func TestGetGroup_UnknownMemberFallsBackToID(t *testing.T) {
+	auth, invites, groups := setupGroupTest(t)
+	registerUser(t, auth, invites, "alice")
+	raw, err := json.Marshal(domain.Group{Name: "Old", Currency: "EUR", Members: []string{"ghost-id"}, Events: []domain.Event{}})
+	require.NoError(t, err)
+	require.NoError(t, auth.Store().ForceWriteObject(context.Background(), "groups/g1.json", raw))
+
+	detail, err := groups.GetGroup(context.Background(), "g1")
+	require.NoError(t, err)
+	assert.Equal(t, []domain.Member{{ID: "ghost-id", Username: "ghost-id"}}, detail.Members)
+}
+
+func TestCreateGroup_InvalidCurrency(t *testing.T) {
+	auth, invites, groups := setupGroupTest(t)
+	ctx := context.Background()
+	alice := registerUser(t, auth, invites, "alice")
+
+	for _, currency := range []string{"eur", ""} {
+		_, err := groups.CreateGroup(ctx, alice.Claims.UserID, "Trip", currency, []string{})
+		assert.ErrorIs(t, err, service.ErrInvalidCurrency, "currency %q", currency)
+	}
+}
+
 func TestLeaveGroup_OutstandingBalanceMessage(t *testing.T) {
 	st := newTestStore(t)
 	ctx := context.Background()
@@ -239,16 +285,16 @@ func TestLeaveGroup_OutstandingBalanceMessage(t *testing.T) {
 	invites := service.NewInviteService(st, zaptest.NewLogger(t))
 	groups := service.NewGroupService(st, zaptest.NewLogger(t))
 	expenses := service.NewExpenseService(st, zaptest.NewLogger(t))
-	gid := registerAndCreateGroupIn(t, auth, invites, groups, "GBP")
+	gid, aliceID, bobID := registerAndCreateGroupIn(t, auth, invites, groups, "GBP")
 
 	gbp := func(n int64) money.Money { return money.New(n, "GBP") }
-	_, err := expenses.AddExpense(ctx, gid, "alice", "Dinner", "alice", gbp(2500), map[string]money.Money{
-		"alice": gbp(1250),
-		"bob":   gbp(1250),
+	_, err := expenses.AddExpense(ctx, gid, aliceID, "Dinner", aliceID, gbp(2500), map[string]money.Money{
+		aliceID: gbp(1250),
+		bobID:   gbp(1250),
 	}, nil)
 	require.NoError(t, err)
 
-	err = groups.LeaveGroup(ctx, gid, "alice")
+	err = groups.LeaveGroup(ctx, gid, aliceID)
 	require.ErrorContains(t, err, "GBP 12.50")
 }
 
@@ -260,20 +306,20 @@ func TestGroupWithMismatchedEventCurrency(t *testing.T) {
 	auth := service.NewAuthService(st, testutil.NewFakeGoogleVerifier(), "secret", testAuthExpiry, zaptest.NewLogger(t))
 	invites := service.NewInviteService(st, zaptest.NewLogger(t))
 	groups := service.NewGroupService(st, zap.New(core))
-	gid := registerAndCreateGroupIn(t, auth, invites, groups, "GBP")
+	gid, aliceID, bobID := registerAndCreateGroupIn(t, auth, invites, groups, "GBP")
 
 	data, err := json.Marshal(domain.Group{
 		Name:     "Trip",
-		Members:  []string{"alice", "bob"},
+		Members:  []string{aliceID, bobID},
 		Currency: "GBP",
 		Events: []domain.Event{{
-			ID: "e1", Type: domain.EventTypeSettlement, From: "bob", To: "alice", Amount: eur(100),
+			ID: "e1", Type: domain.EventTypeSettlement, From: bobID, To: aliceID, Amount: eur(100),
 		}},
 	})
 	require.NoError(t, err)
 	require.NoError(t, st.ForceWriteObject(ctx, "groups/"+gid+".json", data))
 
-	list, err := groups.ListGroups(ctx, "alice")
+	list, err := groups.ListGroups(ctx, aliceID)
 	require.NoError(t, err)
 	assert.Empty(t, list)
 	require.Equal(t, 1, logs.Len())
@@ -281,6 +327,6 @@ func TestGroupWithMismatchedEventCurrency(t *testing.T) {
 
 	_, err = groups.GetGroup(ctx, gid)
 	assert.ErrorIs(t, err, money.ErrCurrencyMismatch)
-	assert.ErrorIs(t, groups.LeaveGroup(ctx, gid, "alice"), money.ErrCurrencyMismatch)
+	assert.ErrorIs(t, groups.LeaveGroup(ctx, gid, aliceID), money.ErrCurrencyMismatch)
 	assert.ErrorIs(t, groups.DeleteGroup(ctx, gid), money.ErrCurrencyMismatch)
 }

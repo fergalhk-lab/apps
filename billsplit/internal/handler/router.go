@@ -52,7 +52,7 @@ func NewRouter(svc Services, logger *zap.Logger, secureCookie bool, googleClient
 	mux.Handle("POST /api/groups/{id}/settlements", middleware.RequireAuth(svc.Auth, http.HandlerFunc(addSettlementHandler(svc.Settlements))))
 
 	// Leave group
-	mux.Handle("DELETE /api/groups/{id}/members/{username}", middleware.RequireAuth(svc.Auth, http.HandlerFunc(leaveGroupHandler(svc.Groups))))
+	mux.Handle("DELETE /api/groups/{id}/members/{userId}", middleware.RequireAuth(svc.Auth, http.HandlerFunc(leaveGroupHandler(svc.Groups))))
 
 	// Delete group
 	mux.Handle("DELETE /api/groups/{id}", middleware.RequireAuth(svc.Auth, http.HandlerFunc(deleteGroupHandler(svc.Groups, logger))))

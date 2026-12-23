@@ -28,6 +28,12 @@ type UsersData struct {
 	Invites []Invite `json:"invites"`
 }
 
+// Member is a group member as returned by the API.
+type Member struct {
+	ID       string `json:"id"`
+	Username string `json:"username"`
+}
+
 // UserSummary is the public representation of a user returned by the API.
 type UserSummary struct {
 	ID       string `json:"id"`
