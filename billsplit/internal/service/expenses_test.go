@@ -3,11 +3,15 @@ package service_test
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/fergalhk-lab/apps/billsplit/internal/domain"
 	"github.com/fergalhk-lab/apps/billsplit/internal/domain/money"
 	"github.com/fergalhk-lab/apps/billsplit/internal/service"
+	localstore "github.com/fergalhk-lab/apps/billsplit/internal/store"
 	"github.com/fergalhk-lab/apps/billsplit/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -16,12 +20,19 @@ import (
 
 func setupExpenseTest(t *testing.T) (*service.AuthService, *service.InviteService, *service.GroupService, *service.ExpenseService) {
 	t.Helper()
+	auth, invites, groups, expenses, _ := setupExpenseTestWithStore(t)
+	return auth, invites, groups, expenses
+}
+
+// setupExpenseTestWithStore also returns the store backing the services.
+func setupExpenseTestWithStore(t *testing.T) (*service.AuthService, *service.InviteService, *service.GroupService, *service.ExpenseService, localstore.Store) {
+	t.Helper()
 	st := newTestStore(t)
 	auth := service.NewAuthService(st, testutil.NewFakeGoogleVerifier(), "secret", testAuthExpiry, zaptest.NewLogger(t))
 	invites := service.NewInviteService(st, zaptest.NewLogger(t))
 	groups := service.NewGroupService(st, zaptest.NewLogger(t))
-	expenses := service.NewExpenseService(st, zaptest.NewLogger(t))
-	return auth, invites, groups, expenses
+	expenses := service.NewExpenseService(st, testDedupLookback, zaptest.NewLogger(t))
+	return auth, invites, groups, expenses, st
 }
 
 func eur(n int64) money.Money { return money.New(n, "EUR") }
@@ -157,7 +168,7 @@ func TestListEvents_Pagination(t *testing.T) {
 	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
 
 	for i := 0; i < 5; i++ {
-		_, err := expenses.AddExpense(ctx, groupID, aliceID, "Expense", aliceID, eur(2000), map[string]money.Money{
+		_, err := expenses.AddExpense(ctx, groupID, aliceID, fmt.Sprintf("Expense %d", i), aliceID, eur(2000), map[string]money.Money{
 			aliceID: eur(1000),
 			bobID:   eur(1000),
 		}, nil)
@@ -240,7 +251,7 @@ func TestListEvents_ExcludesReversedAcrossPagination(t *testing.T) {
 
 	ids := make([]string, 0, 5)
 	for i := 0; i < 5; i++ {
-		id, err := expenses.AddExpense(ctx, groupID, aliceID, "Expense", aliceID, eur(2000), map[string]money.Money{
+		id, err := expenses.AddExpense(ctx, groupID, aliceID, fmt.Sprintf("Expense %d", i), aliceID, eur(2000), map[string]money.Money{
 			aliceID: eur(1000),
 			bobID:   eur(1000),
 		}, nil)
@@ -272,7 +283,7 @@ func TestListEvents_FilteringKeepsSettlements(t *testing.T) {
 	invites := service.NewInviteService(st, zaptest.NewLogger(t))
 	groups := service.NewGroupService(st, zaptest.NewLogger(t))
 	settlements := service.NewSettlementService(st, zaptest.NewLogger(t))
-	expenses := service.NewExpenseService(st, zaptest.NewLogger(t))
+	expenses := service.NewExpenseService(st, testDedupLookback, zaptest.NewLogger(t))
 
 	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
 
@@ -348,4 +359,266 @@ func TestAddExpense_PaidByNotMember(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, total)
 	assert.Empty(t, events)
+}
+
+// backdateEvent moves the event's CreatedAt into the past by age.
+func backdateEvent(t *testing.T, st localstore.Store, groupID, eventID string, age time.Duration) {
+	t.Helper()
+	ctx := context.Background()
+	key := "groups/" + groupID + ".json"
+
+	data, _, err := st.ReadObject(ctx, key)
+	require.NoError(t, err)
+	var g domain.Group
+	require.NoError(t, json.Unmarshal(data, &g))
+
+	found := false
+	for i := range g.Events {
+		if g.Events[i].ID == eventID {
+			g.Events[i].CreatedAt = time.Now().UTC().Add(-age)
+			found = true
+		}
+	}
+	require.True(t, found, "event %s not found", eventID)
+
+	data, err = json.Marshal(g)
+	require.NoError(t, err)
+	require.NoError(t, st.ForceWriteObject(ctx, key, data))
+}
+
+// addDinner adds a EUR 100.00 "Dinner" expense, paid by alice and split evenly.
+func addDinner(expenses *service.ExpenseService, groupID, aliceID, bobID string) (string, error) {
+	return expenses.AddExpense(context.Background(), groupID, aliceID, "Dinner", aliceID, eur(10000), map[string]money.Money{
+		aliceID: eur(5000),
+		bobID:   eur(5000),
+	}, nil)
+}
+
+func TestAddExpense_DuplicateRejected(t *testing.T) {
+	auth, invites, groups, expenses := setupExpenseTest(t)
+	ctx := context.Background()
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
+
+	_, err := addDinner(expenses, groupID, aliceID, bobID)
+	require.NoError(t, err)
+
+	_, err = addDinner(expenses, groupID, aliceID, bobID)
+	require.ErrorIs(t, err, service.ErrDuplicateExpense)
+
+	_, total, err := expenses.ListEvents(ctx, groupID, 10, 0, true)
+	require.NoError(t, err)
+	assert.Equal(t, 1, total)
+}
+
+func TestAddExpense_DifferentDescriptionAllowed(t *testing.T) {
+	auth, invites, groups, expenses := setupExpenseTest(t)
+	ctx := context.Background()
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
+	splits := map[string]money.Money{aliceID: eur(5000), bobID: eur(5000)}
+
+	for _, description := range []string{"Dinner", "Dinner ", "dinner"} {
+		_, err := expenses.AddExpense(ctx, groupID, aliceID, description, aliceID, eur(10000), splits, nil)
+		require.NoError(t, err, "description %q", description)
+	}
+}
+
+func TestAddExpense_DifferentAmountAllowed(t *testing.T) {
+	auth, invites, groups, expenses := setupExpenseTest(t)
+	ctx := context.Background()
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
+
+	_, err := addDinner(expenses, groupID, aliceID, bobID)
+	require.NoError(t, err)
+
+	_, err = expenses.AddExpense(ctx, groupID, aliceID, "Dinner", aliceID, eur(10001), map[string]money.Money{
+		aliceID: eur(5000),
+		bobID:   eur(5001),
+	}, nil)
+	require.NoError(t, err)
+}
+
+func TestAddExpense_DuplicateOfCancelledAllowed(t *testing.T) {
+	auth, invites, groups, expenses := setupExpenseTest(t)
+	ctx := context.Background()
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
+
+	eventID, err := addDinner(expenses, groupID, aliceID, bobID)
+	require.NoError(t, err)
+	require.NoError(t, expenses.CancelExpense(ctx, groupID, aliceID, eventID))
+
+	_, err = addDinner(expenses, groupID, aliceID, bobID)
+	require.NoError(t, err)
+
+	_, err = addDinner(expenses, groupID, aliceID, bobID)
+	require.ErrorIs(t, err, service.ErrDuplicateExpense)
+}
+
+func TestAddExpense_DuplicateOutsideLookbackAllowed(t *testing.T) {
+	auth, invites, groups, expenses, st := setupExpenseTestWithStore(t)
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
+
+	eventID, err := addDinner(expenses, groupID, aliceID, bobID)
+	require.NoError(t, err)
+	backdateEvent(t, st, groupID, eventID, 61*time.Minute)
+
+	_, err = addDinner(expenses, groupID, aliceID, bobID)
+	require.NoError(t, err)
+}
+
+func TestAddExpense_DuplicateInsideLookbackRejected(t *testing.T) {
+	auth, invites, groups, expenses, st := setupExpenseTestWithStore(t)
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
+
+	eventID, err := addDinner(expenses, groupID, aliceID, bobID)
+	require.NoError(t, err)
+	backdateEvent(t, st, groupID, eventID, 59*time.Minute)
+
+	_, err = addDinner(expenses, groupID, aliceID, bobID)
+	require.ErrorIs(t, err, service.ErrDuplicateExpense)
+}
+
+func TestAddExpense_DuplicateComparesEnteredAmount(t *testing.T) {
+	auth, invites, groups, expenses := setupExpenseTest(t)
+	ctx := context.Background()
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
+	original := &money.Money{Amount: 10000, Currency: "USD"}
+
+	_, err := expenses.AddExpense(ctx, groupID, aliceID, "Dinner", aliceID, eur(9000), map[string]money.Money{
+		aliceID: eur(4500),
+		bobID:   eur(4500),
+	}, original)
+	require.NoError(t, err)
+
+	// The exchange rate has moved, but the entered amount is the same.
+	_, err = expenses.AddExpense(ctx, groupID, aliceID, "Dinner", aliceID, eur(9100), map[string]money.Money{
+		aliceID: eur(4550),
+		bobID:   eur(4550),
+	}, original)
+	require.ErrorIs(t, err, service.ErrDuplicateExpense)
+}
+
+func TestAddExpense_DifferentEnteredCurrencyAllowed(t *testing.T) {
+	auth, invites, groups, expenses := setupExpenseTest(t)
+	ctx := context.Background()
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
+	splits := map[string]money.Money{aliceID: eur(4500), bobID: eur(4500)}
+
+	_, err := addDinner(expenses, groupID, aliceID, bobID)
+	require.NoError(t, err)
+
+	_, err = expenses.AddExpense(ctx, groupID, aliceID, "Dinner", aliceID, eur(9000), splits, &money.Money{Amount: 10000, Currency: "USD"})
+	require.NoError(t, err)
+
+	_, err = expenses.AddExpense(ctx, groupID, aliceID, "Dinner", aliceID, eur(9000), splits, nil)
+	require.NoError(t, err)
+}
+
+func TestAddExpense_DuplicateIgnoresPayerAndSplits(t *testing.T) {
+	auth, invites, groups, expenses := setupExpenseTest(t)
+	ctx := context.Background()
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
+
+	_, err := addDinner(expenses, groupID, aliceID, bobID)
+	require.NoError(t, err)
+
+	_, err = expenses.AddExpense(ctx, groupID, bobID, "Dinner", bobID, eur(10000), map[string]money.Money{
+		aliceID: eur(2500),
+		bobID:   eur(7500),
+	}, nil)
+	require.ErrorIs(t, err, service.ErrDuplicateExpense)
+}
+
+func TestAddExpense_DuplicateInOtherGroupAllowed(t *testing.T) {
+	auth, invites, groups, expenses := setupExpenseTest(t)
+	ctx := context.Background()
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
+	otherID, err := groups.CreateGroup(ctx, aliceID, "Other", "EUR", []string{bobID})
+	require.NoError(t, err)
+
+	_, err = addDinner(expenses, groupID, aliceID, bobID)
+	require.NoError(t, err)
+
+	_, err = addDinner(expenses, otherID, aliceID, bobID)
+	require.NoError(t, err)
+}
+
+func TestAddExpense_SettlementDoesNotBlock(t *testing.T) {
+	auth, invites, groups, expenses, st := setupExpenseTestWithStore(t)
+	ctx := context.Background()
+	settlements := service.NewSettlementService(st, zaptest.NewLogger(t))
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
+
+	require.NoError(t, settlements.AddSettlement(ctx, groupID, bobID, bobID, aliceID, eur(10000)))
+
+	// Same description (a settlement has none) and amount as the settlement, so
+	// only the event type tells them apart.
+	_, err := expenses.AddExpense(ctx, groupID, aliceID, "", aliceID, eur(10000), map[string]money.Money{
+		aliceID: eur(5000),
+		bobID:   eur(5000),
+	}, nil)
+	require.NoError(t, err)
+}
+
+func TestAddExpense_ZeroLookbackDisablesCheck(t *testing.T) {
+	auth, invites, groups, _, st := setupExpenseTestWithStore(t)
+	expenses := service.NewExpenseService(st, 0, zaptest.NewLogger(t))
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
+
+	_, err := addDinner(expenses, groupID, aliceID, bobID)
+	require.NoError(t, err)
+
+	_, err = addDinner(expenses, groupID, aliceID, bobID)
+	require.NoError(t, err)
+}
+
+// beforeFirstWriteStore wraps a store.Store and runs hook ahead of the first
+// WriteObject call, then delegates every call to the underlying store.
+type beforeFirstWriteStore struct {
+	localstore.Store
+	hook    func()
+	written int
+}
+
+func (s *beforeFirstWriteStore) WriteObject(ctx context.Context, key string, data []byte, etag string) error {
+	s.written++
+	if s.written == 1 {
+		s.hook()
+	}
+	return s.Store.WriteObject(ctx, key, data, etag)
+}
+
+func TestAddExpense_DuplicateDetectedOnConflictRetry(t *testing.T) {
+	auth, invites, groups, expenses, st := setupExpenseTestWithStore(t)
+	ctx := context.Background()
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
+
+	// The identical expense lands between the read and the write of the call
+	// under test, so only its retry can see it.
+	racing := service.NewExpenseService(&beforeFirstWriteStore{Store: st, hook: func() {
+		_, err := addDinner(expenses, groupID, aliceID, bobID)
+		require.NoError(t, err)
+	}}, testDedupLookback, zaptest.NewLogger(t))
+
+	_, err := addDinner(racing, groupID, aliceID, bobID)
+	require.ErrorIs(t, err, service.ErrDuplicateExpense)
+
+	_, total, err := expenses.ListEvents(ctx, groupID, 10, 0, true)
+	require.NoError(t, err)
+	assert.Equal(t, 1, total)
+}
+
+func TestAddExpense_InvalidDuplicateReportsValidationError(t *testing.T) {
+	auth, invites, groups, expenses := setupExpenseTest(t)
+	ctx := context.Background()
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
+
+	_, err := addDinner(expenses, groupID, aliceID, bobID)
+	require.NoError(t, err)
+
+	_, err = expenses.AddExpense(ctx, groupID, aliceID, "Dinner", aliceID, eur(10000), map[string]money.Money{
+		aliceID: eur(4000),
+		bobID:   eur(4000),
+	}, nil)
+	require.Error(t, err)
+	require.NotErrorIs(t, err, service.ErrDuplicateExpense)
 }

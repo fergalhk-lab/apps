@@ -12,6 +12,9 @@ type Config struct {
 	Port         string        `envconfig:"PORT"           default:"8080"`
 	SecureCookie bool          `envconfig:"SECURE_COOKIE"  default:"true"`
 	AuthExpiry   time.Duration `envconfig:"AUTH_EXPIRY"    default:"24h"`
+	// DedupLookback is how long an expense blocks an identical one; zero or
+	// less disables the check.
+	DedupLookback time.Duration `envconfig:"DEDUP_LOOKBACK" default:"1h"`
 	// GoogleClientID is enforced by the server's main, not here, so the seed
 	// and fxrates-sync commands can load the config without it.
 	GoogleClientID string `envconfig:"GOOGLE_CLIENT_ID"`

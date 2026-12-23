@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fergalhk-lab/apps/billsplit/internal/domain"
 	"github.com/fergalhk-lab/apps/billsplit/internal/domain/money"
@@ -56,7 +57,7 @@ func newTestRouterWithFXRates(t *testing.T, rates map[string]float64) (http.Hand
 	svc := handler.Services{
 		Auth:        auth,
 		Groups:      groups,
-		Expenses:    service.NewExpenseService(st, zaptest.NewLogger(t)),
+		Expenses:    service.NewExpenseService(st, time.Hour, zaptest.NewLogger(t)),
 		Settlements: service.NewSettlementService(st, zaptest.NewLogger(t)),
 		Invites:     invites,
 		Config:      service.NewConfigService(st, zaptest.NewLogger(t)),
@@ -309,4 +310,45 @@ func TestCreateGroupHandler_UsernameMemberIsBadRequest(t *testing.T) {
 	router.ServeHTTP(rr, req)
 
 	assert.Equal(t, http.StatusBadRequest, rr.Code, "create group: %s", rr.Body.String())
+}
+
+func TestAddExpense_DuplicateReturns429(t *testing.T) {
+	router, cookie, groupID, users := eurTripRouter(t)
+
+	rr := post(router, cookie, users, groupID, "expenses", eurDinner)
+	require.Equal(t, http.StatusCreated, rr.Code, rr.Body.String())
+
+	rr = post(router, cookie, users, groupID, "expenses", eurDinner)
+	require.Equal(t, http.StatusTooManyRequests, rr.Code, rr.Body.String())
+	var resp struct {
+		Error string `json:"error"`
+	}
+	require.NoError(t, json.NewDecoder(rr.Body).Decode(&resp))
+	assert.Equal(t, service.ErrDuplicateExpense.Error(), resp.Error)
+
+	_, total := listEvents(t, router, cookie, groupID, "")
+	assert.Equal(t, 1, total)
+}
+
+// TestAddExpense_CrossCurrencyDuplicateReturns429 verifies that duplicates are
+// detected for expenses that are converted to the group currency.
+func TestAddExpense_CrossCurrencyDuplicateReturns429(t *testing.T) {
+	router, cookie, groupID, users := eurTripRouter(t)
+
+	const usdDinner = `{"description":"Dinner","amount":{"amount":1000,"currency":"USD"},"paidBy":"alice",
+		"splits":{"alice":{"amount":500,"currency":"USD"},"bob":{"amount":500,"currency":"USD"}}}`
+
+	rr := post(router, cookie, users, groupID, "expenses", usdDinner)
+	require.Equal(t, http.StatusCreated, rr.Code, rr.Body.String())
+
+	rr = post(router, cookie, users, groupID, "expenses", usdDinner)
+	assert.Equal(t, http.StatusTooManyRequests, rr.Code, rr.Body.String())
+}
+
+func TestAddExpense_NonDuplicateServiceErrorStays400(t *testing.T) {
+	router, cookie, groupID, users := eurTripRouter(t)
+
+	rr := post(router, cookie, users, groupID, "expenses", `{"description":"Dinner","amount":{"amount":1000,"currency":"EUR"},"paidBy":"not-a-member",
+		"splits":{"alice":{"amount":500,"currency":"EUR"},"bob":{"amount":500,"currency":"EUR"}}}`)
+	assert.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
 }

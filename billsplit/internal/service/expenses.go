@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/fergalhk-lab/apps/billsplit/internal/domain"
@@ -17,13 +18,19 @@ import (
 
 var ErrEventNotFound = errors.New("event not found")
 
+// ErrDuplicateExpense is returned when an expense matches one added recently.
+var ErrDuplicateExpense = errors.New("an identical expense was added recently; if this is a different expense, change the description")
+
 type ExpenseService struct {
-	store  store.Store
-	logger *zap.Logger
+	store         store.Store
+	dedupLookback time.Duration
+	logger        *zap.Logger
 }
 
-func NewExpenseService(s store.Store, logger *zap.Logger) *ExpenseService {
-	return &ExpenseService{store: s, logger: logger.Named("service.expenses")}
+// NewExpenseService returns an ExpenseService that rejects an expense identical
+// to one added within dedupLookback. A lookback of zero or less disables the check.
+func NewExpenseService(s store.Store, dedupLookback time.Duration, logger *zap.Logger) *ExpenseService {
+	return &ExpenseService{store: s, dedupLookback: dedupLookback, logger: logger.Named("service.expenses")}
 }
 
 // AddExpense appends a new expense event to the group. originalExpense is
@@ -54,10 +61,16 @@ func (es *ExpenseService) AddExpense(ctx context.Context, groupID, createdBy, de
 		if err := domain.ValidateSplits(amount, splits, g.Members); err != nil {
 			return nil, err
 		}
+		now := time.Now().UTC()
+		// Checked here so that a retry after a write conflict sees the
+		// concurrent write that caused it.
+		if es.dedupLookback > 0 && hasDuplicate(g.Events, now.Add(-es.dedupLookback), description, enteredAmount(amount, originalExpense)) {
+			return nil, ErrDuplicateExpense
+		}
 		g.Events = append(g.Events, domain.Event{
 			ID:              eventID,
 			Type:            domain.EventTypeExpense,
-			CreatedAt:       time.Now().UTC(),
+			CreatedAt:       now,
 			CreatedBy:       createdBy,
 			Description:     description,
 			Amount:          amount,
@@ -66,6 +79,26 @@ func (es *ExpenseService) AddExpense(ctx context.Context, groupID, createdBy, de
 			OriginalExpense: originalExpense,
 		})
 		return json.Marshal(g)
+	})
+}
+
+// enteredAmount is the amount as the user typed it: the pre-conversion amount
+// when there is one, so that exchange rate movement doesn't hide a duplicate.
+func enteredAmount(amount money.Money, originalExpense *money.Money) money.Money {
+	if originalExpense != nil {
+		return *originalExpense
+	}
+	return amount
+}
+
+// hasDuplicate reports whether events holds an uncancelled expense created after
+// since with the same description and entered amount.
+func hasDuplicate(events []domain.Event, since time.Time, description string, entered money.Money) bool {
+	return slices.ContainsFunc(omitReversed(events), func(e domain.Event) bool {
+		return e.Type == domain.EventTypeExpense &&
+			e.CreatedAt.After(since) &&
+			e.Description == description &&
+			enteredAmount(e.Amount, e.OriginalExpense) == entered
 	})
 }
 

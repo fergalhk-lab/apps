@@ -60,7 +60,7 @@ func main() {
 	svc := handler.Services{
 		Auth:        service.NewAuthService(store, googleauth.NewVerifier(context.Background(), cfg.GoogleClientID), cfg.JWTSecret, cfg.AuthExpiry, logger),
 		Groups:      service.NewGroupService(store, logger),
-		Expenses:    service.NewExpenseService(store, logger),
+		Expenses:    service.NewExpenseService(store, cfg.DedupLookback, logger),
 		Settlements: service.NewSettlementService(store, logger),
 		Invites:     service.NewInviteService(store, logger),
 		FXRates:     fxrates.NewCache(store, logger),

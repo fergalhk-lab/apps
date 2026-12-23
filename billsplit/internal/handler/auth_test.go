@@ -45,7 +45,7 @@ func newTestRouterWithInvites(t *testing.T) (http.Handler, *service.InviteServic
 	svc := handler.Services{
 		Auth:        auth,
 		Groups:      service.NewGroupService(st, zaptest.NewLogger(t)),
-		Expenses:    service.NewExpenseService(st, zaptest.NewLogger(t)),
+		Expenses:    service.NewExpenseService(st, time.Hour, zaptest.NewLogger(t)),
 		Settlements: service.NewSettlementService(st, zaptest.NewLogger(t)),
 		Invites:     invites,
 		Config:      service.NewConfigService(st, zaptest.NewLogger(t)),

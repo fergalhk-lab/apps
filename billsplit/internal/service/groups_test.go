@@ -115,7 +115,7 @@ func TestGetGroup_IncludesSettlements(t *testing.T) {
 	auth := service.NewAuthService(st, testutil.NewFakeGoogleVerifier(), "secret", testAuthExpiry, zaptest.NewLogger(t))
 	invites := service.NewInviteService(st, zaptest.NewLogger(t))
 	groups := service.NewGroupService(st, zaptest.NewLogger(t))
-	expenses := service.NewExpenseService(st, zaptest.NewLogger(t))
+	expenses := service.NewExpenseService(st, testDedupLookback, zaptest.NewLogger(t))
 
 	codeA, _ := invites.GenerateInvite(ctx, false)
 	alice, err := auth.RegisterWithGoogle(ctx, "alice", "alice", codeA)
@@ -200,7 +200,7 @@ func TestDeleteGroup_OutstandingBalances(t *testing.T) {
 	auth := service.NewAuthService(st, testutil.NewFakeGoogleVerifier(), "secret", testAuthExpiry, zaptest.NewLogger(t))
 	invites := service.NewInviteService(st, zaptest.NewLogger(t))
 	groups := service.NewGroupService(st, zaptest.NewLogger(t))
-	expenses := service.NewExpenseService(st, zaptest.NewLogger(t))
+	expenses := service.NewExpenseService(st, testDedupLookback, zaptest.NewLogger(t))
 
 	codeA, _ := invites.GenerateInvite(ctx, false)
 	alice, err := auth.RegisterWithGoogle(ctx, "alice", "alice", codeA)
@@ -284,7 +284,7 @@ func TestLeaveGroup_OutstandingBalanceMessage(t *testing.T) {
 	auth := service.NewAuthService(st, testutil.NewFakeGoogleVerifier(), "secret", testAuthExpiry, zaptest.NewLogger(t))
 	invites := service.NewInviteService(st, zaptest.NewLogger(t))
 	groups := service.NewGroupService(st, zaptest.NewLogger(t))
-	expenses := service.NewExpenseService(st, zaptest.NewLogger(t))
+	expenses := service.NewExpenseService(st, testDedupLookback, zaptest.NewLogger(t))
 	gid, aliceID, bobID := registerAndCreateGroupIn(t, auth, invites, groups, "GBP")
 
 	gbp := func(n int64) money.Money { return money.New(n, "GBP") }

@@ -13,6 +13,9 @@ import (
 // expiry behaviour themselves.
 const testAuthExpiry = 24 * time.Hour
 
+// testDedupLookback is the duplicate-expense window used by service tests.
+const testDedupLookback = time.Hour
+
 func newTestStore(t *testing.T) localstore.Store {
 	t.Helper()
 	return testutil.NewTestStore(t)
