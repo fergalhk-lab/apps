@@ -20,7 +20,7 @@ export default function Login() {
         if (result.kind === 'notRegistered') {
           navigate('/register', { state: { credential } })
         } else {
-          navigate('/groups')
+          navigate('/')
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Sign in failed')

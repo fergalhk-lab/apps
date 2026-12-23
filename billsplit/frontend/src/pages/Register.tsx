@@ -22,7 +22,7 @@ export default function Register() {
     setError('')
     try {
       await api.register(credential!, username, inviteCode)
-      navigate('/groups')
+      navigate('/')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Registration failed')
     }
