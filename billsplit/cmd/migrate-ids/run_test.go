@@ -202,7 +202,7 @@ func TestRun_CorruptGroupWritesNoData(t *testing.T) {
 	assert.Equal(t, group, raw(t, client, bucket, "groups/g1.json"))
 }
 
-// A group that migrate-money did not convert still has decimal amounts.
+// A group from before the money migration still has decimal amounts.
 func TestRun_UnconvertedMoneyWritesNoData(t *testing.T) {
 	client, bucket := setup(t)
 	put(t, client, bucket, "groups/zzz.json", []byte(`{"name":"Old","currency":"EUR","members":["alice","bob"],
