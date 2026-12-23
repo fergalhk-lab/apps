@@ -65,6 +65,8 @@ func main() {
 		Invites:     service.NewInviteService(store, logger),
 		FXRates:     fxrates.NewCache(store, logger),
 		Preferences: service.NewPreferencesService(store, logger),
+		AuthZ:       service.NewAuthZService(store, logger),
+		Users:       service.NewUserService(store, logger),
 	}
 	if cfg.DeepSeekAPIKey != "" {
 		svc.Inference = inference.NewDeepSeek(cfg.DeepSeekAPIKey, cfg.DeepSeekBaseURL, cfg.DeepSeekModel, nil)

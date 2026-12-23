@@ -10,18 +10,6 @@ import (
 	"go.uber.org/zap"
 )
 
-func getPreferencesHandler(prefs *service.PreferencesService, logger *zap.Logger) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		userPrefs, err := prefs.GetPreferences(r.Context(), middleware.UserIDFromCtx(r))
-		if err != nil {
-			logger.Error("get preferences failed", zap.Error(err))
-			writeError(w, http.StatusInternalServerError, "failed to get preferences")
-			return
-		}
-		writeJSON(w, http.StatusOK, userPrefs)
-	}
-}
-
 func putPreferencesHandler(prefs *service.PreferencesService, logger *zap.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req service.UserPreferences

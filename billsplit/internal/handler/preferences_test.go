@@ -24,12 +24,16 @@ func servePreferences(router http.Handler, method, body string, cookie *http.Coo
 	return rr
 }
 
-// assertPreferences asserts that GET /api/preferences reports the given favourite group.
+// assertPreferences asserts that GET /api/me reports the given favourite group.
 func assertPreferences(t *testing.T, router http.Handler, cookie *http.Cookie, favouriteGroupID string) {
 	t.Helper()
-	rr := servePreferences(router, http.MethodGet, "", cookie)
-	assert.Equal(t, http.StatusOK, rr.Code)
-	assert.JSONEq(t, `{"favouriteGroupID":"`+favouriteGroupID+`"}`, rr.Body.String())
+	var me struct {
+		Preferences struct {
+			FavouriteGroupID string `json:"favouriteGroupID"`
+		} `json:"preferences"`
+	}
+	getJSON(t, router, cookie, "/api/me", &me)
+	assert.Equal(t, favouriteGroupID, me.Preferences.FavouriteGroupID)
 }
 
 // setFavourite sets the favourite group and requires that it succeeds.
@@ -47,12 +51,16 @@ func newPreferencesTestRouter(t *testing.T) (http.Handler, string) {
 func TestPreferences_RequiresAuth(t *testing.T) {
 	router, _ := newPreferencesTestRouter(t)
 
-	for _, method := range []string{http.MethodGet, http.MethodPut} {
-		t.Run(method, func(t *testing.T) {
-			rr := servePreferences(router, method, `{}`, nil)
-			assert.Equal(t, http.StatusUnauthorized, rr.Code)
-		})
-	}
+	rr := servePreferences(router, http.MethodPut, `{}`, nil)
+	assert.Equal(t, http.StatusUnauthorized, rr.Code)
+}
+
+func TestPreferences_GetRouteRemoved(t *testing.T) {
+	router, _ := newPreferencesTestRouter(t)
+	alice, _ := loginAs(t, router, "alice")
+
+	rr := servePreferences(router, http.MethodGet, "", alice)
+	assert.Equal(t, http.StatusMethodNotAllowed, rr.Code)
 }
 
 func TestPreferences_GetDefault(t *testing.T) {

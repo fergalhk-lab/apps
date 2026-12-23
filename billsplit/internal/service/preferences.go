@@ -32,27 +32,6 @@ func NewPreferencesService(s store.Store, logger *zap.Logger) *PreferencesServic
 	return &PreferencesService{store: s, logger: logger.Named("service.preferences")}
 }
 
-// GetPreferences returns the preferences of the user with that ID.
-func (ps *PreferencesService) GetPreferences(ctx context.Context, userID string) (UserPreferences, error) {
-	data, _, err := ps.store.ReadObject(ctx, usersKey)
-	if errors.Is(err, store.ErrNotFound) {
-		return UserPreferences{}, ErrUserNotFound
-	}
-	if err != nil {
-		return UserPreferences{}, err
-	}
-	var ud domain.UsersData
-	if err := json.Unmarshal(data, &ud); err != nil {
-		return UserPreferences{}, fmt.Errorf("corrupt users data: %w", err)
-	}
-	for _, u := range ud.Users {
-		if u.ID == userID {
-			return UserPreferences{FavouriteGroupID: u.FavouriteGroupID}, nil
-		}
-	}
-	return UserPreferences{}, ErrUserNotFound
-}
-
 // SetPreferences replaces the preferences of the user with that ID. An empty
 // FavouriteGroupID clears the favourite; any other value must be a group the
 // user belongs to.
