@@ -47,16 +47,17 @@ func (a *StoreAuthZ) Invite(ctx context.Context, userID string) (bool, error) {
 // ManageUsers reports whether the user can change other users' permissions.
 // Only admins can. An unknown user cannot.
 func (a *StoreAuthZ) ManageUsers(ctx context.Context, userID string) (bool, error) {
-	u, ok, err := a.user(ctx, userID)
-	if err != nil || !ok {
-		return false, err
-	}
-	return u.IsAdmin, nil
+	return a.isAdmin(ctx, userID)
 }
 
 // ManageFX reports whether the user can use the FX admin panel.
 // Only admins can. An unknown user cannot.
 func (a *StoreAuthZ) ManageFX(ctx context.Context, userID string) (bool, error) {
+	return a.isAdmin(ctx, userID)
+}
+
+// isAdmin reports whether the user is a stored admin.
+func (a *StoreAuthZ) isAdmin(ctx context.Context, userID string) (bool, error) {
 	u, ok, err := a.user(ctx, userID)
 	if err != nil || !ok {
 		return false, err
