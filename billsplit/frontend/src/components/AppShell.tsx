@@ -29,7 +29,7 @@ export default function AppShell() {
   const match = useMatch('/groups/:groupId')
   const activeGroupId = match?.params.groupId ?? null
 
-  const { userId, username, isAdmin } = getIdentity()
+  const { userId, username } = getIdentity()
 
   async function loadGroups() {
     try {
@@ -42,8 +42,8 @@ export default function AppShell() {
 
   async function loadPreferences() {
     try {
-      const prefs = await api.getPreferences()
-      setFavouriteGroupId(prefs.favouriteGroupID)
+      const me = await api.getMe()
+      setFavouriteGroupId(me.preferences.favouriteGroupID)
     } catch {
       // The favourite is optional, so keep the current state without a toast.
     } finally {
@@ -84,7 +84,7 @@ export default function AppShell() {
 
   async function handleGenerateInvite() {
     try {
-      const res = await api.generateInvite(inviteIsAdmin)
+      const res = await api.generateInvite()
       setInviteCode(res.code)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to generate invite')
@@ -105,7 +105,7 @@ export default function AppShell() {
         favouriteGroupId={favouriteGroupId}
         onToggleFavourite={handleToggleFavourite}
         username={username}
-        isAdmin={isAdmin}
+        isAdmin={false}
         collapsed={collapsed}
         onToggle={() => setCollapsed(v => {
           const next = !v
