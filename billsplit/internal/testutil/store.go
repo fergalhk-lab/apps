@@ -14,14 +14,6 @@ import (
 // Cleanup is registered with t.
 func NewTestStore(t *testing.T) localstore.Store {
 	t.Helper()
-	client, bucket := NewTestS3Client(t)
-	return localstore.NewS3Store(client, bucket)
-}
-
-// NewTestS3Client starts an S3 server (VersityGW) container and returns a client
-// for it, with the name of an empty bucket. Cleanup is registered with t.
-func NewTestS3Client(t *testing.T) (client *s3.Client, bucket string) {
-	t.Helper()
 	s3srv := StartS3(t)
 	ctx := context.Background()
 
@@ -45,10 +37,10 @@ func NewTestS3Client(t *testing.T) (client *s3.Client, bucket string) {
 		t.Fatalf("aws config: %v", err)
 	}
 
-	client = s3.NewFromConfig(cfg, func(o *s3.Options) { o.UsePathStyle = true })
-	bucket = "test-bucket"
+	client := s3.NewFromConfig(cfg, func(o *s3.Options) { o.UsePathStyle = true })
+	bucket := "test-bucket"
 	if _, err := client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)}); err != nil {
 		t.Fatalf("create bucket: %v", err)
 	}
-	return client, bucket
+	return localstore.NewS3Store(client, bucket)
 }
