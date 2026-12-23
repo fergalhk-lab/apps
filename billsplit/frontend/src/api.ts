@@ -128,6 +128,8 @@ export type FXAdminResponse = {
   syncedAt: string | null
 }
 
+export type AdminGroup = { id: string; name: string; currency: string; members: Member[] }
+
 export type ExpenseImageInference = {
   amount?: string
   currency?: string
@@ -214,6 +216,8 @@ export const api = {
   getCurrencies: () => request<CurrenciesResponse>('GET', '/currencies'),
 
   getFXAdmin: () => request<FXAdminResponse>('GET', '/admin/fxrates'),
+
+  getAllGroups: () => request<AdminGroup[]>('GET', '/admin/groups'),
 
   setPreferences: (prefs: UserPreferences) => request<UserPreferences>('PUT', '/preferences', prefs),
 

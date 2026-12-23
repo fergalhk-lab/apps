@@ -9,6 +9,7 @@ import AppShell from '@/components/AppShell'
 import GroupDetail from '@/pages/GroupDetail'
 import GroupIndex from '@/pages/GroupIndex'
 import HomeRedirect from '@/components/HomeRedirect'
+import AdminGroups from '@/pages/AdminGroups'
 
 function ProtectedRoute() {
   const { userId } = getIdentity()
@@ -27,6 +28,7 @@ export default function App() {
               <Route index element={<HomeRedirect />} />
               <Route path="/groups" element={<GroupIndex />} />
               <Route path="/groups/:groupId" element={<GroupDetail />} />
+              <Route path="/admin/groups" element={<AdminGroups />} />
             </Route>
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />

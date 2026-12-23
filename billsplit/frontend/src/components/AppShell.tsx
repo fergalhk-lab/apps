@@ -143,6 +143,7 @@ export default function AppShell() {
     onManageUsers: () => setShowManageUsers(true),
     canManageFX: me?.isAdmin ?? false,
     onManageFX: () => setShowFXAdmin(true),
+    canManageGroups: me?.isAdmin ?? false,
     onNewGroup: openCreateGroup,
     onLogout: handleLogout,
     showInvitePanel,
