@@ -79,7 +79,7 @@ func ComputeBalances(g Group) (map[string]money.Money, error) {
 
 // ComputeSettlements returns the minimal list of payments that would settle
 // all balances, which must share a currency. Debtors are matched greedily
-// against creditors in alphabetical order, which ensures deterministic output.
+// against creditors in user ID order, which ensures deterministic output.
 func ComputeSettlements(balances map[string]money.Money) []Settlement {
 	type entry struct {
 		user     string

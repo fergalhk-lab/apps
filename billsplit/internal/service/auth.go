@@ -26,6 +26,7 @@ var (
 	ErrNotRegistered      = errors.New("google account is not registered")
 	ErrGoogleAccountTaken = errors.New("google account already registered")
 	ErrInvalidUsername    = errors.New("invalid username")
+	ErrUserNotMigrated    = errors.New("user record has no id: run migrate-ids")
 )
 
 type Claims struct {
@@ -186,6 +187,10 @@ func (a *AuthService) LoginWithGoogle(ctx context.Context, idToken string) (Sess
 	}
 	for _, u := range ud.Users {
 		if u.GoogleSub == id.Sub {
+			// A token with an empty subject fails on each later request.
+			if u.ID == "" {
+				return Session{}, ErrUserNotMigrated
+			}
 			return a.issueToken(userClaims(u))
 		}
 	}

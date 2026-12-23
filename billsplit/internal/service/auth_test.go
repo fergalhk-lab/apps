@@ -248,3 +248,14 @@ func TestGoogle_EmptySubIsInvalidToken(t *testing.T) {
 	_, err = auth.RegisterWithGoogle(ctx, "t", "carol", newInvite(t, invites, false))
 	require.ErrorIs(t, err, service.ErrInvalidToken)
 }
+
+func TestLoginWithGoogle_UserWithoutIDFails(t *testing.T) {
+	auth, _ := newAuthAndInviteServices(t)
+	ctx := context.Background()
+	require.NoError(t, auth.Store().ForceWriteObject(ctx, "users.json",
+		[]byte(`{"users":[{"username":"alice","googleSub":"sub-alice"}]}`)))
+
+	_, err := auth.LoginWithGoogle(ctx, "alice")
+
+	require.ErrorIs(t, err, service.ErrUserNotMigrated)
+}

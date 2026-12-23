@@ -95,7 +95,7 @@ func run(ctx context.Context, client *s3.Client, bucket string, opts options, ou
 	if opts.DryRun {
 		fmt.Fprintf(out, "users: %d\ngroups: %d\n", len(users.Users), len(groups))
 		for _, u := range users.Users {
-			fmt.Fprintf(out, "%s %s\n", u.Username, idMap[u.Username])
+			fmt.Fprintln(out, u.Username)
 		}
 		return nil
 	}

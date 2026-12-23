@@ -14,9 +14,12 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/fergalhk-lab/apps/billsplit/internal/domain"
+	"github.com/fergalhk-lab/apps/billsplit/internal/service"
+	"github.com/fergalhk-lab/apps/billsplit/internal/store"
 	"github.com/fergalhk-lab/apps/billsplit/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap/zaptest"
 )
 
 const testBackup = "backups/20261223T100000Z/"
@@ -172,13 +175,13 @@ func TestRun_SecondRunWritesNothing(t *testing.T) {
 
 func TestRun_UnknownUsernameWritesNoData(t *testing.T) {
 	client, bucket := setup(t)
-	put(t, client, bucket, "groups/bad.json", domain.Group{Members: []string{"carol"}})
+	put(t, client, bucket, "groups/zzz.json", domain.Group{Members: []string{"carol"}})
 	users := raw(t, client, bucket, "users.json")
 	group := raw(t, client, bucket, "groups/g1.json")
 
 	err := run(context.Background(), client, bucket, testOptions(), io.Discard)
 
-	require.ErrorContains(t, err, "groups/bad.json")
+	require.ErrorContains(t, err, "groups/zzz.json")
 	require.ErrorContains(t, err, `unknown user "carol"`)
 	assert.Equal(t, users, raw(t, client, bucket, "users.json"))
 	assert.Equal(t, group, raw(t, client, bucket, "groups/g1.json"))
@@ -187,13 +190,15 @@ func TestRun_UnknownUsernameWritesNoData(t *testing.T) {
 
 func TestRun_CorruptGroupWritesNoData(t *testing.T) {
 	client, bucket := setup(t)
-	put(t, client, bucket, "groups/bad.json", []byte("{"))
+	put(t, client, bucket, "groups/zzz.json", []byte("{"))
 	users := raw(t, client, bucket, "users.json")
+	group := raw(t, client, bucket, "groups/g1.json")
 
 	err := run(context.Background(), client, bucket, testOptions(), io.Discard)
 
-	require.ErrorContains(t, err, "groups/bad.json")
+	require.ErrorContains(t, err, "groups/zzz.json")
 	assert.Equal(t, users, raw(t, client, bucket, "users.json"))
+	assert.Equal(t, group, raw(t, client, bucket, "groups/g1.json"))
 }
 
 func TestRun_ResumeUsesStoredIDMap(t *testing.T) {
@@ -230,4 +235,59 @@ func TestRun_ResumeWithoutIDMapFails(t *testing.T) {
 
 	require.ErrorContains(t, err, "backups/missing/id-map.json")
 	assert.Equal(t, users, raw(t, client, bucket, "users.json"))
+}
+
+// The app services must be able to use the data that run writes.
+func TestRun_MigratedDataWorksWithServices(t *testing.T) {
+	ctx := context.Background()
+	client, bucket := testutil.NewTestS3(t)
+	put(t, client, bucket, "users.json", domain.UsersData{Users: []domain.User{
+		{Username: "alice", GoogleSub: "sub-alice", GroupIDs: []string{"g1"}},
+		{Username: "bob", GoogleSub: "sub-bob", GroupIDs: []string{"g1"}},
+	}})
+	put(t, client, bucket, "groups/g1.json", domain.Group{
+		Name: "Trip", Currency: "EUR", Members: []string{"alice", "bob"},
+		Events: []domain.Event{
+			{ID: "e1", Type: domain.EventTypeExpense, CreatedBy: "alice", PaidBy: "alice", Amount: 10,
+				Splits: map[string]float64{"alice": 4, "bob": 6}},
+		},
+	})
+
+	require.NoError(t, run(ctx, client, bucket, testOptions(), io.Discard))
+
+	var ud domain.UsersData
+	get(t, client, bucket, "users.json", &ud)
+	require.Len(t, ud.Users, 2)
+	aliceID, bobID := ud.Users[0].ID, ud.Users[1].ID
+
+	st := store.NewS3Store(client, bucket)
+	logger := zaptest.NewLogger(t)
+	auth := service.NewAuthService(st, testutil.NewFakeGoogleVerifier(), "test-secret", time.Hour, logger)
+	groups := service.NewGroupService(st, logger)
+	expenses := service.NewExpenseService(st, logger)
+
+	for token, id := range map[string]string{"alice": aliceID, "bob": bobID} {
+		sess, err := auth.LoginWithGoogle(ctx, token)
+		require.NoError(t, err)
+		assert.Equal(t, id, sess.Claims.UserID)
+	}
+
+	list, err := groups.ListGroups(ctx, aliceID)
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	assert.Equal(t, "g1", list[0].ID)
+	assert.InDelta(t, 6, list[0].NetBalance, 1e-9)
+
+	detail, err := groups.GetGroup(ctx, "g1")
+	require.NoError(t, err)
+	assert.Equal(t, []domain.Member{{ID: aliceID, Username: "alice"}, {ID: bobID, Username: "bob"}}, detail.Members)
+	assert.InDeltaMapValues(t, map[string]float64{aliceID: 6, bobID: -6}, detail.Balances, 1e-9)
+
+	_, err = expenses.AddExpense(ctx, "g1", bobID, "Taxi", bobID, 6, map[string]float64{aliceID: 6}, nil)
+	require.NoError(t, err)
+
+	detail, err = groups.GetGroup(ctx, "g1")
+	require.NoError(t, err)
+	assert.InDeltaMapValues(t, map[string]float64{aliceID: 0, bobID: 0}, detail.Balances, 1e-9)
+	require.NoError(t, groups.DeleteGroup(ctx, "g1"))
 }
