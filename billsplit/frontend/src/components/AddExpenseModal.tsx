@@ -28,7 +28,7 @@ import {
   type ScanStatus,
 } from '@/lib/expenseImage'
 
-type SplitMode = 'equal' | 'shares' | 'fixed' | 'percentage'
+type SplitMode = 'equal' | 'shares' | 'fixed' | 'percentage' | 'single'
 
 // Exported for testing
 export function computeSplits(
@@ -38,6 +38,7 @@ export function computeSplits(
   shares: Record<string, string>,
   fixed: Record<string, string>,
   percentages: Record<string, string>,
+  owedBy = '',
 ): Record<string, Money> | null {
   if (!total || total.amount <= 0) return null
   const { currency } = total
@@ -62,9 +63,19 @@ export function computeSplits(
     return toSplits(allocate(total.amount, pcts))
   }
 
+  if (mode === 'single') {
+    if (!members.includes(owedBy)) return null
+    return toSplits(members.map(m => m === owedBy ? total.amount : 0))
+  }
+
   // An empty field is zero; a field that cannot be parsed invalidates the split.
   const amounts = members.map(m => fixed[m].trim() ? parseMoney(fixed[m], currency)?.amount : 0)
   return amounts.every(a => a !== undefined) ? toSplits(amounts) : null
+}
+
+// Exported for testing
+export function defaultOwedBy(members: string[], paidBy: string): string {
+  return members.find(m => m !== paidBy) ?? members[0] ?? ''
 }
 
 interface Props {
@@ -84,6 +95,7 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
   const [paidBy, setPaidBy] = useState(
     memberIds.includes(currentUserId) ? currentUserId : (memberIds[0] ?? '')
   )
+  const [owedBy, setOwedBy] = useState(() => defaultOwedBy(memberIds, paidBy))
   const [splitMode, setSplitMode] = useState<SplitMode>('equal')
   const [shares, setShares] = useState<Record<string, string>>(
     () => Object.fromEntries(memberIds.map(id => [id, '1']))
@@ -129,7 +141,7 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
   }, [])
 
   const total = parseMoney(amount, currency)
-  const splits = computeSplits(splitMode, total, memberIds, shares, fixed, percentages)
+  const splits = computeSplits(splitMode, total, memberIds, shares, fixed, percentages, owedBy)
   const splitsTotal = {
     amount: Object.values(splits ?? {}).reduce((a, b) => a + b.amount, 0),
     currency,
@@ -276,9 +288,22 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
                 <SelectItem value="shares">By shares</SelectItem>
                 <SelectItem value="percentage">By percentage</SelectItem>
                 <SelectItem value="fixed">Fixed amounts</SelectItem>
+                <SelectItem value="single">One person</SelectItem>
               </SelectContent>
             </Select>
           </div>
+
+          {splitMode === 'single' && (
+            <div className="space-y-2">
+              <Label>Owed by</Label>
+              <Select value={owedBy} onValueChange={setOwedBy}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {group.members.map(m => <SelectItem key={m.id} value={m.id}>{m.username}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
 
           {splitMode === 'shares' && (
             <div className="space-y-2">
