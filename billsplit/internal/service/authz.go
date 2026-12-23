@@ -4,6 +4,7 @@ package service
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/fergalhk-lab/apps/billsplit/internal/domain"
 	"github.com/fergalhk-lab/apps/billsplit/internal/store"
@@ -45,6 +46,22 @@ func (a *AuthZService) SetAdmin(ctx context.Context, userID string) (bool, error
 // Only admins can. An unknown user cannot.
 func (a *AuthZService) ManageFX(ctx context.Context, userID string) (bool, error) {
 	return a.isAdmin(ctx, userID)
+}
+
+// ManageGroups reports whether the user can use the group admin page.
+// Only admins can. An unknown user cannot.
+func (a *AuthZService) ManageGroups(ctx context.Context, userID string) (bool, error) {
+	return a.isAdmin(ctx, userID)
+}
+
+// AccessGroup reports whether the user can use the group. Admins always can.
+// Other users can only if they are members. An unknown user cannot.
+func (a *AuthZService) AccessGroup(ctx context.Context, userID, groupID string) (bool, error) {
+	u, ok, err := a.user(ctx, userID)
+	if err != nil || !ok {
+		return false, err
+	}
+	return u.IsAdmin || slices.Contains(u.GroupIDs, groupID), nil
 }
 
 // isAdmin reports whether the user is a stored admin.
