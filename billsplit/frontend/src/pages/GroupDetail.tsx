@@ -42,8 +42,14 @@ export default function GroupDetail() {
   async function loadEvents(newOffset: number) {
     try {
       const res = await api.getExpenses(groupId!, LIMIT, newOffset)
+      const newTotal = res.total ?? 0
+      // Cancelling the only entry on the last page leaves that page empty.
+      if (newOffset > 0 && newOffset >= newTotal) {
+        await loadEvents(newOffset - LIMIT)
+        return
+      }
       setEvents(res.events ?? [])
-      setTotal(res.total ?? 0)
+      setTotal(newTotal)
       setOffset(newOffset)
       setExpandedId(null)
     } catch (err) {
