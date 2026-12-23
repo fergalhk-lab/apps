@@ -18,6 +18,10 @@ import (
 
 var ErrEventNotFound = errors.New("event not found")
 
+// ErrNotExpenseCreator is returned when a user tries to cancel an expense that
+// someone else added.
+var ErrNotExpenseCreator = errors.New("only the user who added this expense can cancel it")
+
 // ErrDuplicateExpense is returned when an expense matches one added recently.
 var ErrDuplicateExpense = errors.New("an identical expense was added recently; if this is a different expense, change the description")
 
@@ -112,18 +116,19 @@ func (es *ExpenseService) CancelExpense(ctx context.Context, groupID, cancelledB
 		if err := json.Unmarshal(data, &g); err != nil {
 			return nil, err
 		}
-		// verify the event exists and isn't already reversed
-		found := false
-		for _, e := range g.Events {
-			if e.ID == eventID && e.Type == domain.EventTypeExpense {
-				found = true
-			}
-			if e.Type == domain.EventTypeReversal && e.ReversedEventID == eventID {
-				return nil, fmt.Errorf("expense already cancelled")
-			}
-		}
-		if !found {
+		i := slices.IndexFunc(g.Events, func(e domain.Event) bool {
+			return e.ID == eventID && e.Type == domain.EventTypeExpense
+		})
+		if i < 0 {
 			return nil, ErrEventNotFound
+		}
+		if g.Events[i].CreatedBy != cancelledBy {
+			return nil, ErrNotExpenseCreator
+		}
+		if slices.ContainsFunc(g.Events, func(e domain.Event) bool {
+			return e.Type == domain.EventTypeReversal && e.ReversedEventID == eventID
+		}) {
+			return nil, fmt.Errorf("expense already cancelled")
 		}
 		g.Events = append(g.Events, domain.Event{
 			ID:              reversalID,
