@@ -53,6 +53,7 @@ function lookFor(status: ScanStatus, dragging: boolean): Look {
         iconClass: 'text-positive',
         title: 'Filled in from your image',
         body: `Check the ${fieldsPhrase(status.fields)} below.`,
+        bodyClass: 'text-foreground',
         action: 'Use a different image',
       }
     case 'error':
@@ -62,7 +63,7 @@ function lookFor(status: ScanStatus, dragging: boolean): Look {
         iconClass: 'text-negative',
         title: 'Could not read the image',
         body: status.message,
-        bodyClass: 'text-negative',
+        bodyClass: 'text-foreground',
         action: 'Try a different image',
       }
   }

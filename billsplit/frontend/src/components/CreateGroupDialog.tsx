@@ -132,7 +132,7 @@ export default function CreateGroupDialog({ currentUserId, onClose, onCreated }:
                     aria-label={`Remove ${u.username}`}
                     className={cn(
                       badgeVariants({ variant: 'secondary' }),
-                      'max-w-full gap-2 min-h-6 coarse:min-h-11 coarse:min-w-11 hover:text-negative',
+                      'max-w-full gap-2 min-h-6 coarse:min-h-11 coarse:min-w-11',
                     )}
                   >
                     <span className="truncate">{u.username}</span>
