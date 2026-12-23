@@ -78,6 +78,10 @@ func addExpenseHandler(expenses *service.ExpenseService, groups *service.GroupSe
 		userID := middleware.UserIDFromCtx(r)
 		eventID, err := expenses.AddExpense(r.Context(), groupID, userID, req.Description, req.PaidBy, amount, splits, originalExpense)
 		if err != nil {
+			if errors.Is(err, service.ErrDuplicateExpense) {
+				writeError(w, http.StatusTooManyRequests, err.Error())
+				return
+			}
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
