@@ -172,7 +172,7 @@ func (gs *GroupService) LeaveGroup(ctx context.Context, groupID, username string
 	if err != nil {
 		return err
 	}
-	if b := balances[username]; !b.IsZero() {
+	if b := balances[username]; b.Amount != 0 {
 		return fmt.Errorf("cannot leave: outstanding balance of %s", b)
 	}
 
@@ -201,7 +201,7 @@ func (gs *GroupService) DeleteGroup(ctx context.Context, groupID string) error {
 		return err
 	}
 	for _, b := range balances {
-		if !b.IsZero() {
+		if b.Amount != 0 {
 			return ErrOutstandingBalances
 		}
 	}

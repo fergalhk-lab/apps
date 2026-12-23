@@ -23,11 +23,6 @@ func TestValidate(t *testing.T) {
 	}
 }
 
-func TestIsZero(t *testing.T) {
-	assert.True(t, money.New(0, "GBP").IsZero())
-	assert.False(t, money.New(-1, "GBP").IsZero())
-}
-
 func TestAddSub(t *testing.T) {
 	sum, err := money.New(150, "GBP").Add(money.New(275, "GBP"))
 	require.NoError(t, err)

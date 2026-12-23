@@ -56,7 +56,8 @@ type floatEvent struct {
 	splits map[string]float64
 }
 
-// convertGroup converts one stored object. legacy is false if no event has a numeric amount.
+// convertGroup converts one stored object. legacy is false if no event has a
+// numeric amount or split.
 func convertGroup(raw []byte) (out []byte, changes []balanceChange, legacy bool, err error) {
 	var old legacyGroup
 	if err := json.Unmarshal(raw, &old); err != nil {
@@ -64,13 +65,19 @@ func convertGroup(raw []byte) (out []byte, changes []balanceChange, legacy bool,
 	}
 
 	var numeric, object bool
-	for _, e := range old.Events {
+	mark := func(value json.RawMessage) {
 		switch {
-		case len(e.Amount) == 0:
-		case e.Amount[0] == '{':
+		case len(value) == 0:
+		case value[0] == '{':
 			object = true
 		default:
 			numeric = true
+		}
+	}
+	for _, e := range old.Events {
+		mark(e.Amount)
+		for _, split := range e.Splits {
+			mark(split)
 		}
 	}
 	if !numeric {
@@ -321,17 +328,6 @@ func run(ctx context.Context, client *s3.Client, bucket string, opts options, no
 	return sum, errors.Join(failures...)
 }
 
-// checkLoadable decodes a converted object and computes its balances, as the
-// app does.
-func checkLoadable(converted []byte) error {
-	var g domain.Group
-	if err := json.Unmarshal(converted, &g); err != nil {
-		return err
-	}
-	_, err := domain.ComputeBalances(g)
-	return err
-}
-
 // migrateObject converts the object at key, writing it back unless dryRun.
 // legacy reports whether the object was in the old format.
 func migrateObject(ctx context.Context, st *localstore.S3Store, key string, dryRun bool, out io.Writer) (legacy bool, err error) {
@@ -347,10 +343,6 @@ func migrateObject(ctx context.Context, st *localstore.S3Store, key string, dryR
 	fmt.Fprintf(out, "%s: %d balance change(s)\n", key, len(changes))
 	for _, c := range changes {
 		fmt.Fprintf(out, "  %s: %s -> %s\n", c.Member, c.Before, c.After)
-	}
-
-	if err := checkLoadable(converted); err != nil {
-		return false, fmt.Errorf("converted object cannot be loaded: %w", err)
 	}
 
 	if !dryRun {

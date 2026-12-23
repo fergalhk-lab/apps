@@ -90,8 +90,44 @@ func TestConvertGroup_ExpenseWithoutAmountInLegacyObject(t *testing.T) {
 		`{"id":"e2","type":"expense","paidBy":"alice","splits":{"alice":0,"bob":0}}`))
 
 	require.Len(t, g.Events, 2)
-	assert.Zero(t, g.Events[1].Amount.Amount)
+	assert.Equal(t, gbp(0), g.Events[1].Amount)
 	assert.Equal(t, map[string]money.Money{"alice": gbp(0), "bob": gbp(0)}, g.Events[1].Splits)
+}
+
+func TestConvertGroup_AmountRoundingToZero(t *testing.T) {
+	g, _ := convert(t, storedGroup("GBP", legacyExpense("e1", "0.004", `{"bob":0.004}`, "")))
+
+	require.Len(t, g.Events, 1)
+	assert.Equal(t, gbp(0), g.Events[0].Amount)
+	assert.Equal(t, map[string]money.Money{"bob": gbp(0)}, g.Events[0].Splits)
+	_, err := domain.ComputeBalances(g)
+	assert.NoError(t, err)
+}
+
+func TestConvertGroup_OnlyNumericSplitsIsLegacy(t *testing.T) {
+	g, _ := convert(t, storedGroup("GBP",
+		`{"id":"e1","type":"expense","paidBy":"alice","splits":{"alice":0,"bob":0}}`))
+
+	require.Len(t, g.Events, 1)
+	assert.Equal(t, gbp(0), g.Events[0].Amount)
+	assert.Equal(t, map[string]money.Money{"alice": gbp(0), "bob": gbp(0)}, g.Events[0].Splits)
+}
+
+func TestConvertGroup_SettlementWithoutAmount(t *testing.T) {
+	g, _ := convert(t, storedGroup("GBP",
+		legacyExpense("e1", "3", `{"bob":3}`, ""),
+		`{"id":"e2","type":"settlement","from":"bob","to":"alice"}`))
+
+	require.Len(t, g.Events, 2)
+	assert.Equal(t, gbp(0), g.Events[1].Amount)
+}
+
+func TestConvertGroup_NumericAndObjectSplitsIsAnError(t *testing.T) {
+	_, _, _, err := convertGroup(storedGroup("GBP",
+		`{"id":"e1","type":"expense","paidBy":"alice","splits":{"bob":0}}`,
+		`{"id":"e2","type":"expense","paidBy":"alice","splits":{"bob":{"amount":0,"currency":"GBP"}}}`))
+
+	assert.Error(t, err)
 }
 
 func TestConvertGroup_Settlement(t *testing.T) {
@@ -307,18 +343,4 @@ func TestRun_MixedFormatObjectIsNotWritten(t *testing.T) {
 	assert.Equal(t, 1, sum.updated)
 	assertUnchanged(t, client, bucket, "groups/g2.json", mixedGroup())
 	assertUnchanged(t, client, bucket, testPrefix+"groups/g2.json", mixedGroup())
-}
-
-// A zero amount is omitted from the stored JSON, so it loses its currency and
-// the app cannot compute the group's balances.
-func TestRun_UnloadableResultIsNotWritten(t *testing.T) {
-	unloadable := storedGroup("GBP", legacyExpense("e1", "0.004", `{"bob":0.004}`, ""))
-	client, bucket := seedBucket(t, testG1, unloadable)
-
-	sum, err := run(context.Background(), client, bucket, options{}, testNow, io.Discard)
-
-	require.ErrorContains(t, err, "groups/g2.json")
-	assert.ErrorIs(t, err, money.ErrCurrencyMismatch)
-	assert.Equal(t, 1, sum.updated)
-	assertUnchanged(t, client, bucket, "groups/g2.json", unloadable)
 }

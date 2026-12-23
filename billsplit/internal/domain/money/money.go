@@ -51,11 +51,6 @@ func (m Money) Validate() error {
 	return nil
 }
 
-// IsZero reports whether the amount is zero.
-func (m Money) IsZero() bool {
-	return m.Amount == 0
-}
-
 // Add returns m + o. Both must share a currency.
 func (m Money) Add(o Money) (Money, error) {
 	if m.Currency != o.Currency {
