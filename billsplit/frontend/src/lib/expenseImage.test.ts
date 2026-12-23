@@ -1,16 +1,46 @@
 import { describe, it, expect } from 'vitest'
-import { applyInference, scaledSize } from './expenseImage'
+import { applyInference, imageErrorMessage, scaledSize } from './expenseImage'
 
 describe('applyInference', () => {
   it('returns all fields', () =>
-    expect(applyInference({ amount: '4.50', currency: 'GBP', title: 'Coffee' }, ['EUR', 'GBP']))
+    expect(applyInference({ amount: '4.50', currency: 'GBP', title: 'Coffee' }, ['EUR', 'GBP'], 'EUR'))
       .toEqual({ amount: '4.50', currency: 'GBP', description: 'Coffee' }))
 
   it('omits a currency that the list does not offer', () =>
-    expect(applyInference({ amount: '4.50', currency: 'JPY' }, ['EUR', 'GBP'])).toEqual({ amount: '4.50' }))
+    expect(applyInference({ amount: '4.50', currency: 'JPY' }, ['EUR', 'GBP'], 'GBP')).toEqual({ amount: '4.50' }))
 
   it('omits absent fields', () =>
-    expect(applyInference({ amount: '4.50' }, ['GBP'])).toEqual({ amount: '4.50' }))
+    expect(applyInference({ amount: '4.50' }, ['GBP'], 'GBP')).toEqual({ amount: '4.50' }))
+
+  it('drops a zero fraction for a reply currency without decimals', () =>
+    expect(applyInference({ amount: '500.00', currency: 'JPY' }, ['GBP', 'JPY'], 'GBP'))
+      .toEqual({ amount: '500', currency: 'JPY' }))
+
+  it('uses the form currency when the reply has none', () =>
+    expect(applyInference({ amount: '500.00' }, ['GBP', 'JPY'], 'JPY')).toEqual({ amount: '500' }))
+
+  it('drops a single zero decimal', () =>
+    expect(applyInference({ amount: '500.0' }, ['JPY'], 'JPY')).toEqual({ amount: '500' }))
+
+  it('keeps the fraction when the reply currency is not offered', () =>
+    expect(applyInference({ amount: '500.00', currency: 'JPY' }, ['GBP'], 'GBP')).toEqual({ amount: '500.00' }))
+
+  it('does not round a non-zero fraction', () =>
+    expect(applyInference({ amount: '500.50' }, ['JPY'], 'JPY')).toEqual({ amount: '500.50' }))
+
+  it('keeps the decimals of a two-decimal currency', () =>
+    expect(applyInference({ amount: '4.50' }, ['GBP'], 'GBP')).toEqual({ amount: '4.50' }))
+})
+
+describe('imageErrorMessage', () => {
+  it('hides a JSON parse error', () =>
+    expect(imageErrorMessage(new SyntaxError('Unexpected token <'))).toBe('Failed to read the image'))
+
+  it('shows the message of an error', () =>
+    expect(imageErrorMessage(new Error('image is too large'))).toBe('image is too large'))
+
+  it('handles a value that is not an error', () =>
+    expect(imageErrorMessage('boom')).toBe('Failed to read the image'))
 })
 
 describe('scaledSize', () => {

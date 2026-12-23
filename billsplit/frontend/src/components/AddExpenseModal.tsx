@@ -18,7 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { applyInference, fileToJpegBase64 } from '@/lib/expenseImage'
+import { applyInference, fileToJpegBase64, imageErrorMessage } from '@/lib/expenseImage'
 
 type SplitMode = 'equal' | 'shares' | 'fixed' | 'percentage'
 
@@ -90,6 +90,12 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
   const [imageError, setImageError] = useState('')
   const fileInput = useRef<HTMLInputElement>(null)
   const mounted = useRef(true)
+  // The user can change the currency while an image is read.
+  const currencyRef = useRef(currency)
+
+  useEffect(() => {
+    currencyRef.current = currency
+  }, [currency])
 
   useEffect(() => {
     mounted.current = true
@@ -132,14 +138,16 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
         setImageError(result.userError)
         return
       }
-      const patch = applyInference(result, currencies.length > 0 ? currencies : [group.currency])
+      const patch = applyInference(
+        result,
+        currencies.length > 0 ? currencies : [group.currency],
+        currencyRef.current,
+      )
       if (patch.amount !== undefined) setAmount(patch.amount)
       if (patch.currency !== undefined) setCurrency(patch.currency)
       if (patch.description !== undefined) setDescription(patch.description)
     } catch (err) {
-      if (mounted.current) {
-        setImageError((err instanceof Error && err.message) || 'Failed to read the image')
-      }
+      if (mounted.current) setImageError(imageErrorMessage(err))
     } finally {
       if (mounted.current) setInferring(false)
     }

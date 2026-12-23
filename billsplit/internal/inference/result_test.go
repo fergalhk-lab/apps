@@ -35,6 +35,9 @@ func TestParseModelOutput(t *testing.T) {
 		{"word as currency", `{"amount":"1.00","currency":"POUNDS"}`, Result{Amount: "1.00"}},
 		{"blank title", `{"amount":"1.00","title":"   "}`, Result{Amount: "1.00"}},
 		{"trims title", `{"amount":"1.00","title":"  Tesco  "}`, Result{Amount: "1.00", Title: "Tesco"}},
+		{"non-string title", `{"amount":"1.00","title":123}`, Result{Amount: "1.00"}},
+		{"non-string currency", `{"amount":"1.00","currency":826}`, Result{Amount: "1.00"}},
+		{"null user error", `{"amount":"1.00","userError":null}`, Result{Amount: "1.00"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -48,4 +51,11 @@ func TestParseModelOutput_CutsTitleByCharacter(t *testing.T) {
 
 	assert.Equal(t, 80, utf8.RuneCountInString(got.Title))
 	assert.True(t, utf8.ValidString(got.Title))
+}
+
+func TestParseModelOutput_CutsUserErrorByCharacter(t *testing.T) {
+	got := ParseModelOutput(`{"userError":"` + strings.Repeat("é", 300) + `"}`)
+
+	assert.Equal(t, 200, utf8.RuneCountInString(got.UserError))
+	assert.True(t, utf8.ValidString(got.UserError))
 }

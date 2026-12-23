@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -65,6 +66,47 @@ func TestInferExpense_UpstreamStatusError(t *testing.T) {
 	_, err := d.InferExpense(context.Background(), []byte("img"), "image/png")
 
 	assert.ErrorContains(t, err, "500")
+}
+
+func TestInferExpense_UpstreamErrorMessage(t *testing.T) {
+	d := newTestDeepSeek(t, replyWith(http.StatusBadRequest, `{"error":{"message":"model not found"}}`))
+
+	_, err := d.InferExpense(context.Background(), []byte("img"), "image/png")
+
+	assert.ErrorContains(t, err, "400")
+	assert.ErrorContains(t, err, "model not found")
+}
+
+func TestInferExpense_CutsUpstreamErrorMessage(t *testing.T) {
+	d := newTestDeepSeek(t, replyWith(http.StatusBadRequest, `{"error":{"message":"`+strings.Repeat("é", 400)+`"}}`))
+
+	_, err := d.InferExpense(context.Background(), []byte("img"), "image/png")
+
+	require.Error(t, err)
+	assert.Equal(t, 300, strings.Count(err.Error(), "é"))
+}
+
+func TestInferExpense_UpstreamNonJSONError(t *testing.T) {
+	d := newTestDeepSeek(t, replyWith(http.StatusInternalServerError, `<html><body>Bad gateway</body></html>`))
+
+	_, err := d.InferExpense(context.Background(), []byte("img"), "image/png")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "500")
+	assert.NotContains(t, err.Error(), "<html")
+}
+
+func TestInferExpense_BaseURLTrailingSlash(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/chat/completions", r.URL.Path)
+		replyWith(http.StatusOK, `{"choices":[{"message":{"content":"{}"}}]}`)(w, r)
+	}))
+	t.Cleanup(server.Close)
+	d := NewDeepSeek("test-key", server.URL+"/", "test-model", nil)
+
+	_, err := d.InferExpense(context.Background(), []byte("img"), "image/png")
+
+	require.NoError(t, err)
 }
 
 func TestInferExpense_EmptyChoices(t *testing.T) {

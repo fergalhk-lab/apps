@@ -10,7 +10,10 @@ import (
 // GenericUserError is shown when the model output cannot be used.
 const GenericUserError = "Could not read an amount from this image. Enter the expense manually."
 
-const maxTitleRunes = 80
+const (
+	maxTitleRunes     = 80
+	maxUserErrorRunes = 200
+)
 
 var (
 	amountPattern   = regexp.MustCompile(`^\d+(\.\d{1,2})?$`)
@@ -30,15 +33,15 @@ type Result struct {
 func ParseModelOutput(raw string) Result {
 	var out struct {
 		Amount    json.RawMessage `json:"amount"`
-		Currency  string          `json:"currency"`
-		Title     string          `json:"title"`
-		UserError string          `json:"userError"`
+		Currency  json.RawMessage `json:"currency"`
+		Title     json.RawMessage `json:"title"`
+		UserError json.RawMessage `json:"userError"`
 	}
 	if err := json.Unmarshal([]byte(stripCodeFence(raw)), &out); err != nil {
 		return Result{UserError: GenericUserError}
 	}
-	if userError := strings.TrimSpace(out.UserError); userError != "" {
-		return Result{UserError: userError}
+	if userError := strings.TrimSpace(optionalString(out.UserError)); userError != "" {
+		return Result{UserError: truncateRunes(userError, maxUserErrorRunes)}
 	}
 	amount, ok := normaliseAmount(out.Amount)
 	if !ok {
@@ -46,8 +49,8 @@ func ParseModelOutput(raw string) Result {
 	}
 	return Result{
 		Amount:   amount,
-		Currency: normaliseCurrency(out.Currency),
-		Title:    normaliseTitle(out.Title),
+		Currency: normaliseCurrency(optionalString(out.Currency)),
+		Title:    normaliseTitle(optionalString(out.Title)),
 	}
 }
 
@@ -59,6 +62,16 @@ func stripCodeFence(text string) string {
 	}
 	_, body, _ := strings.Cut(text, "\n")
 	return strings.TrimSuffix(body, "```")
+}
+
+// optionalString returns the string in raw, or "" when raw is absent or is not a
+// JSON string.
+func optionalString(raw json.RawMessage) string {
+	var text string
+	if err := json.Unmarshal(raw, &text); err != nil {
+		return ""
+	}
+	return text
 }
 
 // normaliseAmount accepts a JSON string or number and returns it with exactly
@@ -88,9 +101,14 @@ func normaliseCurrency(currency string) string {
 }
 
 func normaliseTitle(title string) string {
-	runes := []rune(strings.TrimSpace(title))
-	if len(runes) > maxTitleRunes {
-		runes = runes[:maxTitleRunes]
+	return truncateRunes(strings.TrimSpace(title), maxTitleRunes)
+}
+
+// truncateRunes cuts text to at most limit characters.
+func truncateRunes(text string, limit int) string {
+	runes := []rune(text)
+	if len(runes) > limit {
+		runes = runes[:limit]
 	}
 	return string(runes)
 }

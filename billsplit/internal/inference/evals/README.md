@@ -20,7 +20,12 @@ DEEPSEEK_API_KEY=... TYPESAFE_API_KEY=... make eval
 | `TYPESAFE_BASE_URL` | no | `https://api.typesafe.ai` |
 
 TypeSafe's Jev model judges whether a title satisfies its criteria. The model
-version is pinned in `jev_test.go`.
+version is pinned in `jev_test.go`. The pinned model, `jev-1.16.0`, is the
+long-term-support version and is the target of `jev-preview`. `jev-latest`
+points to `jev-1.14.0`.
+
+The eval calls the inference package directly, so it does not apply the
+handler's currency filter.
 
 ## Fixtures
 
@@ -38,6 +43,12 @@ these shapes:
 
 `currency` and `titleCriteria` are optional. An absent `currency` means that
 the reply must have no currency.
+
+The browser sends a JPEG with a long edge of at most 2000 px at quality 0.85,
+so commit fixtures that are already scaled to that. The eval fails an image
+that production rejects: larger than 5 MiB, or not a JPEG, PNG or WebP. It also
+fails when `testdata/` holds a `.json` file with no image, or a file of another
+kind.
 
 Fixture images are committed to git. Use only images that can be stored in the
 repository: remove or cover names, account numbers and card numbers.

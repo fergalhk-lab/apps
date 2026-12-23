@@ -7,11 +7,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"strings"
 	"time"
 )
 
-const defaultTimeout = 45 * time.Second
+const (
+	defaultTimeout = 45 * time.Second
+
+	maxReplyBytes        = 1 << 20
+	maxErrorBodyBytes    = 2048
+	maxErrorMessageRunes = 300
+)
 
 const prompt = `You read an image of an expense, such as a receipt, an invoice or a payment screenshot.
 Return one JSON object with the keys "amount", "currency", "title" and "userError", and no other text.
@@ -36,7 +44,7 @@ func NewDeepSeek(apiKey, baseURL, model string, httpClient *http.Client) *DeepSe
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: defaultTimeout}
 	}
-	return &DeepSeek{apiKey: apiKey, baseURL: baseURL, model: model, httpClient: httpClient}
+	return &DeepSeek{apiKey: apiKey, baseURL: strings.TrimRight(baseURL, "/"), model: model, httpClient: httpClient}
 }
 
 type chatRequest struct {
@@ -95,16 +103,31 @@ func (d *DeepSeek) InferExpense(ctx context.Context, image []byte, mimeType stri
 	}
 	defer resp.Body.Close()
 
-	// The response body is left out of errors because it may echo the request.
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return Result{}, fmt.Errorf("inference request returned status %d", resp.StatusCode)
+		return Result{}, statusError(resp)
 	}
 	var reply chatResponse
-	if err := json.NewDecoder(resp.Body).Decode(&reply); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxReplyBytes)).Decode(&reply); err != nil {
 		return Result{}, fmt.Errorf("decode inference response: %w", err)
 	}
 	if len(reply.Choices) == 0 {
 		return Result{}, errors.New("inference response has no choices")
 	}
 	return ParseModelOutput(reply.Choices[0].Message.Content), nil
+}
+
+// statusError describes a non-2xx reply. Only the API's own error message is
+// taken from the body, because the rest of it may echo the request.
+func statusError(resp *http.Response) error {
+	var reply struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	err := json.NewDecoder(io.LimitReader(resp.Body, maxErrorBodyBytes)).Decode(&reply)
+	if err != nil || reply.Error.Message == "" {
+		return fmt.Errorf("inference request returned status %d", resp.StatusCode)
+	}
+	return fmt.Errorf("inference request returned status %d: %s",
+		resp.StatusCode, truncateRunes(reply.Error.Message, maxErrorMessageRunes))
 }

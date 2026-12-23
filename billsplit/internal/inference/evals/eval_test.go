@@ -24,9 +24,15 @@ const (
 	titleQuestion     = "Does the title satisfy the criteria?"
 	defaultModel      = "deepseek-flash"
 	defaultAPIBaseURL = "https://api.deepseek.com"
+	// maxImageBytes is the decoded image limit of the production handler.
+	maxImageBytes = 5 << 20
 )
 
-var imageExtensions = []string{".png", ".jpg", ".jpeg", ".webp"}
+var (
+	imageExtensions = []string{".png", ".jpg", ".jpeg", ".webp"}
+	// imageTypes are the content types that the production handler accepts.
+	imageTypes = []string{"image/jpeg", "image/png", "image/webp"}
+)
 
 type fixture struct {
 	Amount          string `json:"amount"`
@@ -42,6 +48,7 @@ func TestExpenseImageEvals(t *testing.T) {
 		require.FailNow(t, "DEEPSEEK_API_KEY and TYPESAFE_API_KEY are required")
 	}
 
+	checkFixtureFiles(t)
 	images := findImages(t)
 	if len(images) == 0 {
 		require.FailNow(t, "no fixtures found")
@@ -60,7 +67,13 @@ func TestExpenseImageEvals(t *testing.T) {
 			image, err := os.ReadFile(filepath.Join(fixtureDir, name))
 			require.NoError(t, err)
 
-			got, err := client.InferExpense(t.Context(), image, http.DetectContentType(image))
+			require.LessOrEqual(t, len(image), maxImageBytes,
+				"production rejects this image: it is larger than 5 MiB")
+			mimeType := http.DetectContentType(image)
+			require.Contains(t, imageTypes, mimeType,
+				"production rejects this image: it is not a JPEG, PNG or WebP")
+
+			got, err := client.InferExpense(t.Context(), image, mimeType)
 			require.NoError(t, err)
 
 			if want.ExpectUserError {
@@ -83,6 +96,32 @@ func TestExpenseImageEvals(t *testing.T) {
 			assert.GreaterOrEqual(t, score, minTitleScore,
 				"title %q scored %.2f against criteria %q", got.Title, score, want.TitleCriteria)
 		})
+	}
+}
+
+// checkFixtureFiles fails the test for a file that no subtest would read: a
+// result without an image, or a file of another kind.
+func checkFixtureFiles(t *testing.T) {
+	t.Helper()
+	entries, err := os.ReadDir(fixtureDir)
+	require.NoError(t, err)
+
+	withImage := map[string]bool{}
+	for _, name := range findImages(t) {
+		withImage[strings.TrimSuffix(name, filepath.Ext(name))+".json"] = true
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		switch {
+		case name == ".gitkeep" || slices.Contains(imageExtensions, strings.ToLower(filepath.Ext(name))):
+		case filepath.Ext(name) == ".json":
+			assert.True(t, withImage[name], "%s has no matching image", name)
+		default:
+			assert.Fail(t, "unsupported file in testdata", name)
+		}
+	}
+	if t.Failed() {
+		t.FailNow()
 	}
 }
 
