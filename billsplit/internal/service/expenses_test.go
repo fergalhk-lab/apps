@@ -4,7 +4,6 @@ package service_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -551,7 +550,12 @@ func TestAddExpense_SettlementDoesNotBlock(t *testing.T) {
 
 	require.NoError(t, settlements.AddSettlement(ctx, groupID, bobID, bobID, aliceID, eur(10000)))
 
-	_, err := addDinner(expenses, groupID, aliceID, bobID)
+	// Same description (a settlement has none) and amount as the settlement, so
+	// only the event type tells them apart.
+	_, err := expenses.AddExpense(ctx, groupID, aliceID, "", aliceID, eur(10000), map[string]money.Money{
+		aliceID: eur(5000),
+		bobID:   eur(5000),
+	}, nil)
 	require.NoError(t, err)
 }
 
@@ -567,24 +571,36 @@ func TestAddExpense_ZeroLookbackDisablesCheck(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestAddExpense_ConcurrentDuplicates(t *testing.T) {
-	auth, invites, groups, expenses := setupExpenseTest(t)
+// beforeFirstWriteStore wraps a store.Store and runs hook ahead of the first
+// WriteObject call, then delegates every call to the underlying store.
+type beforeFirstWriteStore struct {
+	localstore.Store
+	hook    func()
+	written int
+}
+
+func (s *beforeFirstWriteStore) WriteObject(ctx context.Context, key string, data []byte, etag string) error {
+	s.written++
+	if s.written == 1 {
+		s.hook()
+	}
+	return s.Store.WriteObject(ctx, key, data, etag)
+}
+
+func TestAddExpense_DuplicateDetectedOnConflictRetry(t *testing.T) {
+	auth, invites, groups, expenses, st := setupExpenseTestWithStore(t)
 	ctx := context.Background()
 	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
 
-	errs := make(chan error, 2)
-	for range 2 {
-		go func() {
-			_, err := addDinner(expenses, groupID, aliceID, bobID)
-			errs <- err
-		}()
-	}
-	first, second := <-errs, <-errs
-	if first != nil {
-		first, second = second, first
-	}
-	require.NoError(t, first)
-	assert.True(t, errors.Is(second, service.ErrDuplicateExpense), "got %v", second)
+	// The identical expense lands between the read and the write of the call
+	// under test, so only its retry can see it.
+	racing := service.NewExpenseService(&beforeFirstWriteStore{Store: st, hook: func() {
+		_, err := addDinner(expenses, groupID, aliceID, bobID)
+		require.NoError(t, err)
+	}}, testDedupLookback, zaptest.NewLogger(t))
+
+	_, err := addDinner(racing, groupID, aliceID, bobID)
+	require.ErrorIs(t, err, service.ErrDuplicateExpense)
 
 	_, total, err := expenses.ListEvents(ctx, groupID, 10, 0, true)
 	require.NoError(t, err)
