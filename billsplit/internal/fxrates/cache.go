@@ -35,6 +35,23 @@ func (c *Cache) Get(ctx context.Context) (*Rates, error) {
 	if c.data != nil && time.Since(c.fetchedAt) < cacheTTL {
 		return c.data, nil
 	}
+	r, err := c.read(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c.data = r
+	c.fetchedAt = time.Now()
+	return c.data, nil
+}
+
+// ReadFresh reads the Rates from S3 on every call. It neither uses nor updates
+// the cache.
+func (c *Cache) ReadFresh(ctx context.Context) (*Rates, error) {
+	return c.read(ctx)
+}
+
+// read fetches and decodes the Rates stored at S3Key.
+func (c *Cache) read(ctx context.Context) (*Rates, error) {
 	raw, _, err := c.store.ReadObject(ctx, S3Key)
 	if err != nil {
 		return nil, err
@@ -43,7 +60,5 @@ func (c *Cache) Get(ctx context.Context) (*Rates, error) {
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return nil, err
 	}
-	c.data = &r
-	c.fetchedAt = time.Now()
-	return c.data, nil
+	return &r, nil
 }

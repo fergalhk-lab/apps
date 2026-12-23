@@ -16,6 +16,7 @@ type Rates struct {
 	Base              string             `json:"base"`
 	Rates             map[string]float64 `json:"rates"`
 	ProviderUpdatedAt time.Time          `json:"providerUpdatedAt"`
+	SyncedAt          time.Time          `json:"syncedAt"`
 }
 
 // Convert converts m to another currency using USD as the pivot, rounding to

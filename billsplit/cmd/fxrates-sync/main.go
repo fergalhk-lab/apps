@@ -52,6 +52,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("parse rates: %v", err)
 	}
+	rates.SyncedAt = time.Now().UTC()
 
 	data, err := json.Marshal(rates)
 	if err != nil {
