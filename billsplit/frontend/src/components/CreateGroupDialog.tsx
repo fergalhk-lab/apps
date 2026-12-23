@@ -4,7 +4,7 @@ import { api, type UserSummary } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Badge } from '@/components/ui/badge'
+import { badgeVariants } from '@/components/ui/badge'
 import {
   Dialog,
   DialogBody,
@@ -21,6 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { cn } from '@/lib/utils'
 import { X } from 'lucide-react'
 
 interface Props {
@@ -124,16 +125,19 @@ export default function CreateGroupDialog({ currentUserId, onClose, onCreated }:
                   </span>
                 )}
                 {selectedMembers.map(u => (
-                  <Badge key={u.id} variant="secondary" className="flex items-center gap-1">
-                    {u.username}
-                    <button
-                      type="button"
-                      onClick={() => toggleMember(u)}
-                      className="ml-1 hover:text-destructive"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  </Badge>
+                  <button
+                    key={u.id}
+                    type="button"
+                    onClick={() => toggleMember(u)}
+                    aria-label={`Remove ${u.username}`}
+                    className={cn(
+                      badgeVariants({ variant: 'secondary' }),
+                      'max-w-full gap-2 min-h-6 coarse:min-h-11 coarse:min-w-11 hover:text-destructive',
+                    )}
+                  >
+                    <span className="truncate">{u.username}</span>
+                    <X className="h-3 w-3 shrink-0" />
+                  </button>
                 ))}
               </div>
               {/* Available users list */}
@@ -145,7 +149,7 @@ export default function CreateGroupDialog({ currentUserId, onClose, onCreated }:
                       key={u.id}
                       type="button"
                       onClick={() => toggleMember(u)}
-                      className={`w-full flex items-center gap-2 px-3 py-2 text-sm text-left transition-colors ${
+                      className={`w-full flex items-center gap-2 px-3 py-2 text-sm text-left transition-colors coarse:min-h-11 ${
                         selected ? 'bg-primary/10 text-primary' : 'hover:bg-muted'
                       }`}
                     >

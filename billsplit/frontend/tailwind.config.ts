@@ -69,7 +69,10 @@ const config = {
       },
     },
   },
-  plugins: [require("tailwindcss-animate")],
+  plugins: [
+    require("tailwindcss-animate"),
+    ({ addVariant }) => addVariant('coarse', '@media (pointer: coarse)'),
+  ],
 } satisfies Config
 
 export default config

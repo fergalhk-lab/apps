@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { Sun, Moon, Monitor, Plus, ChevronLeft, ChevronRight, User, Star } from 'lucide-react'
 import { type Group } from '@/api'
 import { formatSigned } from '@/lib/money'
+import { cn, iconTarget } from '@/lib/utils'
 import { useTheme } from '@/components/ThemeProvider'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
@@ -68,13 +69,13 @@ export function NavContent({
   return (
     <>
       {/* Logo + header action */}
-      <div className={`flex items-center py-3 ${collapsed ? 'justify-center px-0' : 'justify-between px-4'}`}>
+      <div className={`flex items-center py-2.5 coarse:py-1 ${collapsed ? 'justify-center px-0' : 'justify-between pl-4 pr-3 coarse:pr-1.5'}`}>
         {!collapsed && <span className="font-bold text-lg">BillSplit</span>}
         {headerAction}
       </div>
 
-      {/* Groups list */}
-      <div className="flex-1 overflow-y-auto py-2">
+      {/* Groups list. On a short screen it keeps this height, and the whole column scrolls. */}
+      <div className="flex-1 min-h-28 overflow-y-auto py-2">
         {!collapsed && (
           <p className="px-4 py-1 text-xs font-medium text-muted-foreground uppercase tracking-wider">
             Groups
@@ -89,7 +90,7 @@ export function NavContent({
               onClick={onSelectGroup}
               title={g.name}
               aria-label={g.name}
-              className="flex items-center justify-center py-1 mx-1 my-0.5"
+              className="flex items-center justify-center py-1 mx-1 my-0.5 coarse:mx-0 coarse:min-h-11"
             >
               <span
                 className={`w-7 h-7 rounded-md flex items-center justify-center text-xs font-bold text-white transition-all ${
@@ -119,14 +120,14 @@ export function NavContent({
                     ? `Remove ${g.name} as favourite`
                     : `Set ${g.name} as favourite`
                 }
-                className="flex-shrink-0 ml-2 p-1 rounded text-muted-foreground hover:text-foreground transition-colors"
+                className={cn(iconTarget, 'ml-1 coarse:ml-0 rounded text-muted-foreground hover:text-foreground transition-colors')}
               >
                 <Star className="h-4 w-4" fill={g.id === favouriteGroupId ? 'currentColor' : 'none'} />
               </button>
               <Link
                 to={`/groups/${g.id}`}
                 onClick={onSelectGroup}
-                className="flex-1 min-w-0 flex items-center justify-between pl-1 pr-4 py-2"
+                className="flex-1 min-w-0 flex items-center justify-between pl-0 pr-4 py-2 coarse:min-h-11"
               >
                 <span className="truncate">{g.name}</span>
                 <span
@@ -147,14 +148,14 @@ export function NavContent({
             onClick={onNewGroup}
             title="New group"
             aria-label="New group"
-            className="flex items-center justify-center py-1 mx-1 my-0.5 w-full text-muted-foreground hover:text-foreground transition-colors"
+            className="flex items-center justify-center mx-1 my-0.5 w-[calc(100%-0.5rem)] min-h-8 coarse:mx-0 coarse:w-full coarse:min-h-11 text-muted-foreground hover:text-foreground transition-colors"
           >
             <Plus className="h-4 w-4" />
           </button>
         ) : (
           <button
             onClick={onNewGroup}
-            className="flex items-center gap-1 px-4 py-2 mx-2 mt-1 text-sm text-muted-foreground hover:text-foreground hover:bg-muted rounded-md w-[calc(100%-1rem)] transition-colors"
+            className="flex items-center gap-1 px-4 py-2 mx-2 mt-1 text-sm text-muted-foreground hover:text-foreground hover:bg-muted rounded-md w-[calc(100%-1rem)] coarse:min-h-11 transition-colors"
           >
             <Plus className="h-3 w-3" />
             New group
@@ -166,17 +167,17 @@ export function NavContent({
 
       {/* Invite and user management — hidden when collapsed */}
       {!collapsed && (canInvite || canManageUsers) && (
-        <div className="px-4 py-2 space-y-2">
+        <div className="px-4 py-1">
           {canInvite && (
             <div>
               <button
                 onClick={onToggleInvitePanel}
-                className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+                className="flex items-center min-h-6 coarse:min-h-11 text-xs text-muted-foreground hover:text-foreground transition-colors"
               >
                 Generate invite
               </button>
               {showInvitePanel && (
-                <div className="mt-2 space-y-2">
+                <div className="mt-1 mb-1 space-y-2">
                   <Button size="sm" variant="outline" className="w-full text-xs" onClick={onGenerateInvite}>
                     Generate
                   </Button>
@@ -185,7 +186,7 @@ export function NavContent({
                       <input
                         readOnly
                         value={inviteCode}
-                        className="flex-1 text-xs border rounded px-2 py-1 bg-muted font-mono"
+                        className="flex-1 min-w-0 text-xs border rounded px-2 py-1 bg-muted font-mono coarse:min-h-11"
                       />
                       <Button
                         size="sm"
@@ -205,7 +206,7 @@ export function NavContent({
             <div>
               <button
                 onClick={onManageUsers}
-                className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+                className="flex items-center min-h-6 coarse:min-h-11 text-xs text-muted-foreground hover:text-foreground transition-colors"
               >
                 Manage users
               </button>
@@ -216,18 +217,18 @@ export function NavContent({
 
       {/* Bottom: username + theme toggle */}
       {collapsed ? (
-        <div className="flex flex-col items-center py-3 gap-3">
+        <div className="flex flex-col items-center py-1 gap-1">
           <button
             onClick={onLogout}
             title={username}
             aria-label={`Log out ${username}`}
-            className="text-muted-foreground hover:text-foreground transition-colors"
+            className={cn(iconTarget, 'rounded text-muted-foreground hover:text-foreground transition-colors')}
           >
             <User className="h-4 w-4" />
           </button>
           <button
             onClick={cycleTheme}
-            className="text-muted-foreground hover:text-foreground transition-colors"
+            className={cn(iconTarget, 'rounded text-muted-foreground hover:text-foreground transition-colors')}
             title={`Theme: ${theme}`}
             aria-label={`Switch theme (current: ${theme})`}
           >
@@ -235,17 +236,17 @@ export function NavContent({
           </button>
         </div>
       ) : (
-        <div className="px-4 py-3 flex items-center justify-between">
+        <div className="pl-4 pr-2 coarse:pr-0.5 py-1.5 coarse:py-1 flex items-center justify-between">
           <button
             onClick={onLogout}
             aria-label={`Log out ${username}`}
-            className="text-sm text-muted-foreground hover:text-foreground transition-colors truncate"
+            className="min-h-6 coarse:min-h-11 coarse:min-w-11 text-left text-sm text-muted-foreground hover:text-foreground transition-colors truncate"
           >
             {username}
           </button>
           <button
             onClick={cycleTheme}
-            className="text-muted-foreground hover:text-foreground transition-colors ml-2 flex-shrink-0"
+            className={cn(iconTarget, 'ml-2 rounded text-muted-foreground hover:text-foreground transition-colors')}
             title={`Theme: ${theme}`}
             aria-label={`Switch theme (current: ${theme})`}
           >
@@ -265,9 +266,10 @@ interface SidebarProps extends NavProps {
 export default function Sidebar({ collapsed, onToggle, ...navProps }: SidebarProps) {
   return (
     <aside
-      className={`hidden md:flex flex-shrink-0 border-r border-border flex-col transition-all duration-200 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] ${
+      className={`hidden md:flex flex-shrink-0 overflow-y-auto border-r border-border flex-col transition-all duration-200 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] ${
         collapsed
-          ? 'w-[calc(2.75rem+env(safe-area-inset-left))]'
+          // The extra pixel on touch screens is the border, so that 44 px remain for the controls.
+          ? 'w-[calc(2.75rem+env(safe-area-inset-left))] coarse:w-[calc(2.75rem+1px+env(safe-area-inset-left))]'
           : 'w-[calc(14rem+env(safe-area-inset-left))]'
       }`}
     >
@@ -277,7 +279,7 @@ export default function Sidebar({ collapsed, onToggle, ...navProps }: SidebarPro
         headerAction={
           <button
             onClick={onToggle}
-            className="text-muted-foreground hover:text-foreground transition-colors p-1 rounded"
+            className={cn(iconTarget, 'rounded text-muted-foreground hover:text-foreground transition-colors')}
             title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             aria-expanded={!collapsed}
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}

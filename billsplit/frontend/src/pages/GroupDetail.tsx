@@ -154,7 +154,6 @@ export default function GroupDetail() {
                   <Button
                     size="sm"
                     variant="outline"
-                    className="text-xs h-7"
                     onClick={() => { setSettlementPrefill(s); setShowSettlement(true) }}
                   >
                     Pay
@@ -211,7 +210,6 @@ export default function GroupDetail() {
                           <Button
                             size="sm"
                             variant="destructive"
-                            className="text-xs h-7"
                             onClick={ev => { ev.stopPropagation(); handleDeleteExpense(e.id) }}
                           >
                             Cancel expense
