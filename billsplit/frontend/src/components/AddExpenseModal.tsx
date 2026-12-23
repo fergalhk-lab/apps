@@ -7,7 +7,10 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
   Dialog,
+  DialogBody,
   DialogContent,
+  DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
@@ -222,162 +225,166 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
 
   return (
     <Dialog open onOpenChange={open => !open && onClose()}>
-      <DialogContent className="sm:max-w-md max-h-[100dvh] overflow-y-auto">
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Add expense</DialogTitle>
+          <DialogDescription className="sr-only">
+            Scan a receipt or enter the details of a shared expense.
+          </DialogDescription>
         </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <ScanReceiptCard
-            status={scanStatus}
-            onFile={file => void inferFromImage(file)}
-            onUnsupported={() => setScanStatus({ kind: 'error', message: UNSUPPORTED_IMAGE_MESSAGE })}
-          />
-          <div className="flex items-center gap-2 text-xs uppercase tracking-wide text-muted-foreground">
-            <div className="h-px flex-1 bg-border" />
-            or enter the details
-            <div className="h-px flex-1 bg-border" />
-          </div>
-          <div className="space-y-2">
-            <Label>Description</Label>
-            <Input
-              placeholder="Description"
-              value={description}
-              onChange={e => setDescription(e.target.value)}
-              required
+        <form onSubmit={handleSubmit} className="contents">
+          <DialogBody className="space-y-4">
+            <ScanReceiptCard
+              status={scanStatus}
+              onFile={file => void inferFromImage(file)}
+              onUnsupported={() => setScanStatus({ kind: 'error', message: UNSUPPORTED_IMAGE_MESSAGE })}
             />
-          </div>
-          <div className="space-y-2">
-            <Label>Amount</Label>
-            <div className="flex gap-2">
+            <div className="flex items-center gap-2 text-xs uppercase tracking-wide text-muted-foreground">
+              <div className="h-px flex-1 bg-border" />
+              or enter the details
+              <div className="h-px flex-1 bg-border" />
+            </div>
+            <div className="space-y-2">
+              <Label>Description</Label>
               <Input
-                type="number"
-                step="any"
-                min="0"
-                placeholder="0.00"
-                value={amount}
-                onChange={e => setAmount(e.target.value)}
+                placeholder="Description"
+                value={description}
+                onChange={e => setDescription(e.target.value)}
                 required
               />
-              <Select value={currency} onValueChange={setCurrency}>
-                <SelectTrigger className="w-28">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {(currencies.length > 0 ? currencies : [group.currency]).map(c => (
-                    <SelectItem key={c} value={c}>{c}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
             </div>
-          </div>
-          <div className="space-y-2">
-            <Label>Paid by</Label>
-            <Select value={paidBy} onValueChange={setPaidBy}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {group.members.map(m => <SelectItem key={m.id} value={m.id}>{m.username}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-2">
-            <Label>Split</Label>
-            <Select value={splitMode} onValueChange={v => setSplitMode(v as SplitMode)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="equal">Equal split</SelectItem>
-                <SelectItem value="shares">By shares</SelectItem>
-                <SelectItem value="percentage">By percentage</SelectItem>
-                <SelectItem value="fixed">Fixed amounts</SelectItem>
-                <SelectItem value="single">One person</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          {splitMode === 'single' && (
             <div className="space-y-2">
-              <Label>Owed by</Label>
-              <Select value={owedBy} onValueChange={setOwedBy}>
+              <Label>Amount</Label>
+              <div className="flex gap-2">
+                <Input
+                  type="number"
+                  step="any"
+                  min="0"
+                  placeholder="0.00"
+                  value={amount}
+                  onChange={e => setAmount(e.target.value)}
+                  required
+                />
+                <Select value={currency} onValueChange={setCurrency}>
+                  <SelectTrigger className="w-28">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(currencies.length > 0 ? currencies : [group.currency]).map(c => (
+                      <SelectItem key={c} value={c}>{c}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label>Paid by</Label>
+              <Select value={paidBy} onValueChange={setPaidBy}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {group.members.map(m => <SelectItem key={m.id} value={m.id}>{m.username}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
-          )}
-
-          {splitMode === 'shares' && (
             <div className="space-y-2">
-              {group.members.map(m => (
-                <div key={m.id} className="flex items-center gap-3">
-                  <Label className="w-24 truncate">{m.username}</Label>
-                  <Input
-                    type="number"
-                    step="0.1"
-                    min="0"
-                    className="w-24"
-                    value={shares[m.id]}
-                    onChange={e => setShares({ ...shares, [m.id]: e.target.value })}
-                  />
-                </div>
-              ))}
+              <Label>Split</Label>
+              <Select value={splitMode} onValueChange={v => setSplitMode(v as SplitMode)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="equal">Equal split</SelectItem>
+                  <SelectItem value="shares">By shares</SelectItem>
+                  <SelectItem value="percentage">By percentage</SelectItem>
+                  <SelectItem value="fixed">Fixed amounts</SelectItem>
+                  <SelectItem value="single">One person</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
-          )}
 
-          {splitMode === 'percentage' && (
-            <div className="space-y-2">
-              {group.members.map(m => (
-                <div key={m.id} className="flex items-center gap-3">
-                  <Label className="w-24 truncate">{m.username}</Label>
-                  <div className="flex items-center gap-1">
+            {splitMode === 'single' && (
+              <div className="space-y-2">
+                <Label>Owed by</Label>
+                <Select value={owedBy} onValueChange={setOwedBy}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {group.members.map(m => <SelectItem key={m.id} value={m.id}>{m.username}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+
+            {splitMode === 'shares' && (
+              <div className="space-y-2">
+                {group.members.map(m => (
+                  <div key={m.id} className="flex items-center gap-3">
+                    <Label className="w-24 truncate">{m.username}</Label>
                     <Input
                       type="number"
-                      step="0.01"
+                      step="0.1"
                       min="0"
-                      max="100"
                       className="w-24"
-                      value={percentages[m.id]}
-                      onChange={e => setPercentages({ ...percentages, [m.id]: e.target.value })}
+                      value={shares[m.id]}
+                      onChange={e => setShares({ ...shares, [m.id]: e.target.value })}
                     />
-                    <span className="text-sm text-muted-foreground">%</span>
                   </div>
-                </div>
-              ))}
-              {amount && (
-                <p className={`text-xs ${percentageMismatch ? 'text-destructive' : 'text-green-600 dark:text-green-400'}`}>
-                  Total: {percentageSum.toFixed(2)}% of 100%
-                </p>
-              )}
-            </div>
-          )}
+                ))}
+              </div>
+            )}
 
-          {splitMode === 'fixed' && (
-            <div className="space-y-2">
-              {group.members.map(m => (
-                <div key={m.id} className="flex items-center gap-3">
-                  <Label className="w-24 truncate">{m.username}</Label>
-                  <Input
-                    type="number"
-                    step="any"
-                    min="0"
-                    className="w-24"
-                    value={fixed[m.id]}
-                    onChange={e => setFixed({ ...fixed, [m.id]: e.target.value })}
-                  />
-                </div>
-              ))}
-              {total && (
-                <p className={`text-xs ${splitsMismatch ? 'text-destructive' : 'text-green-600 dark:text-green-400'}`}>
-                  Splits total: {formatAmount(splitsTotal)} / {formatAmount(total)}
-                </p>
-              )}
-            </div>
-          )}
+            {splitMode === 'percentage' && (
+              <div className="space-y-2">
+                {group.members.map(m => (
+                  <div key={m.id} className="flex items-center gap-3">
+                    <Label className="w-24 truncate">{m.username}</Label>
+                    <div className="flex items-center gap-1">
+                      <Input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        max="100"
+                        className="w-24"
+                        value={percentages[m.id]}
+                        onChange={e => setPercentages({ ...percentages, [m.id]: e.target.value })}
+                      />
+                      <span className="text-sm text-muted-foreground">%</span>
+                    </div>
+                  </div>
+                ))}
+                {amount && (
+                  <p className={`text-xs ${percentageMismatch ? 'text-destructive' : 'text-green-600 dark:text-green-400'}`}>
+                    Total: {percentageSum.toFixed(2)}% of 100%
+                  </p>
+                )}
+              </div>
+            )}
 
+            {splitMode === 'fixed' && (
+              <div className="space-y-2">
+                {group.members.map(m => (
+                  <div key={m.id} className="flex items-center gap-3">
+                    <Label className="w-24 truncate">{m.username}</Label>
+                    <Input
+                      type="number"
+                      step="any"
+                      min="0"
+                      className="w-24"
+                      value={fixed[m.id]}
+                      onChange={e => setFixed({ ...fixed, [m.id]: e.target.value })}
+                    />
+                  </div>
+                ))}
+                {total && (
+                  <p className={`text-xs ${splitsMismatch ? 'text-destructive' : 'text-green-600 dark:text-green-400'}`}>
+                    Splits total: {formatAmount(splitsTotal)} / {formatAmount(total)}
+                  </p>
+                )}
+              </div>
+            )}
+          </DialogBody>
           {error && <p className="text-sm text-destructive">{error}</p>}
-          <div className="flex gap-2 justify-end">
+          <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
             <Button type="submit">Add</Button>
-          </div>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

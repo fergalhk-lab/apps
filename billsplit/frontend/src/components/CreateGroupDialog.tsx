@@ -7,7 +7,10 @@ import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import {
   Dialog,
+  DialogBody,
   DialogContent,
+  DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
@@ -74,89 +77,94 @@ export default function CreateGroupDialog({ currentUserId, onClose, onCreated }:
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Create group</DialogTitle>
+          <DialogDescription className="sr-only">
+            Choose a name, a currency and the members of the new group.
+          </DialogDescription>
         </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-2">
-            <Label>Group name</Label>
-            <Input
-              placeholder="Weekend trip"
-              value={name}
-              onChange={e => setName(e.target.value)}
-              required
-            />
-          </div>
-          <div className="space-y-2">
-            <Label>Currency</Label>
-            {currencies.length > 0 ? (
-              <Select value={currency} onValueChange={setCurrency}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {currencies.map(c => (
-                    <SelectItem key={c} value={c}>{c}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : (
+        <form onSubmit={handleSubmit} className="contents">
+          <DialogBody className="space-y-4">
+            <div className="space-y-2">
+              <Label>Group name</Label>
               <Input
-                placeholder="GBP"
-                value={currency}
-                onChange={e => setCurrency(e.target.value)}
+                placeholder="Weekend trip"
+                value={name}
+                onChange={e => setName(e.target.value)}
                 required
               />
-            )}
-          </div>
-          <div className="space-y-2">
-            <Label>Members</Label>
-            {/* Selected members chips */}
-            <div className="min-h-10 border rounded-md p-2 flex flex-wrap gap-1">
-              {selectedMembers.length === 0 && (
-                <span className="text-xs text-muted-foreground italic self-center">
-                  Click below to add members…
-                </span>
-              )}
-              {selectedMembers.map(u => (
-                <Badge key={u.id} variant="secondary" className="flex items-center gap-1">
-                  {u.username}
-                  <button
-                    type="button"
-                    onClick={() => toggleMember(u)}
-                    className="ml-1 hover:text-destructive"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                </Badge>
-              ))}
             </div>
-            {/* Available users list */}
-            <div className="max-h-36 overflow-y-auto border rounded-md divide-y">
-              {availableUsers.map(u => {
-                const selected = selectedMembers.some(m => m.id === u.id)
-                return (
-                  <button
-                    key={u.id}
-                    type="button"
-                    onClick={() => toggleMember(u)}
-                    className={`w-full flex items-center gap-2 px-3 py-2 text-sm text-left transition-colors ${
-                      selected ? 'bg-primary/10 text-primary' : 'hover:bg-muted'
-                    }`}
-                  >
-                    <span className="w-4 text-center">{selected ? '✓' : ''}</span>
+            <div className="space-y-2">
+              <Label>Currency</Label>
+              {currencies.length > 0 ? (
+                <Select value={currency} onValueChange={setCurrency}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {currencies.map(c => (
+                      <SelectItem key={c} value={c}>{c}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <Input
+                  placeholder="GBP"
+                  value={currency}
+                  onChange={e => setCurrency(e.target.value)}
+                  required
+                />
+              )}
+            </div>
+            <div className="space-y-2">
+              <Label>Members</Label>
+              {/* Selected members chips */}
+              <div className="min-h-10 border rounded-md p-2 flex flex-wrap gap-1">
+                {selectedMembers.length === 0 && (
+                  <span className="text-xs text-muted-foreground italic self-center">
+                    Click below to add members…
+                  </span>
+                )}
+                {selectedMembers.map(u => (
+                  <Badge key={u.id} variant="secondary" className="flex items-center gap-1">
                     {u.username}
-                  </button>
-                )
-              })}
-              {availableUsers.length === 0 && !error && (
-                <p className="text-xs text-muted-foreground p-3">No other users found.</p>
-              )}
+                    <button
+                      type="button"
+                      onClick={() => toggleMember(u)}
+                      className="ml-1 hover:text-destructive"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </Badge>
+                ))}
+              </div>
+              {/* Available users list */}
+              <div className="max-h-36 overflow-y-auto border rounded-md divide-y">
+                {availableUsers.map(u => {
+                  const selected = selectedMembers.some(m => m.id === u.id)
+                  return (
+                    <button
+                      key={u.id}
+                      type="button"
+                      onClick={() => toggleMember(u)}
+                      className={`w-full flex items-center gap-2 px-3 py-2 text-sm text-left transition-colors ${
+                        selected ? 'bg-primary/10 text-primary' : 'hover:bg-muted'
+                      }`}
+                    >
+                      <span className="w-4 text-center">{selected ? '✓' : ''}</span>
+                      {u.username}
+                    </button>
+                  )
+                })}
+                {availableUsers.length === 0 && !error && (
+                  <p className="text-xs text-muted-foreground p-3">No other users found.</p>
+                )}
+              </div>
             </div>
-          </div>
+          </DialogBody>
           {error && <p className="text-sm text-destructive">{error}</p>}
-          <div className="flex gap-2 justify-end">
+          <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
             <Button type="submit">Create</Button>
-          </div>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

@@ -7,7 +7,10 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
   Dialog,
+  DialogBody,
   DialogContent,
+  DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
@@ -63,43 +66,48 @@ export default function AddSettlementModal({ group, onClose, onSaved, initialFro
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Record settlement</DialogTitle>
+          <DialogDescription className="sr-only">
+            Record a payment from one group member to another.
+          </DialogDescription>
         </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-2">
-            <Label>From</Label>
-            <Select value={from} onValueChange={setFrom}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {group.members.map(m => <SelectItem key={m.id} value={m.id}>{m.username}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-2">
-            <Label>To</Label>
-            <Select value={to} onValueChange={setTo}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {group.members.map(m => <SelectItem key={m.id} value={m.id}>{m.username}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-2">
-            <Label>Amount ({group.currency})</Label>
-            <Input
-              type="number"
-              step="any"
-              min="0"
-              placeholder="0.00"
-              value={amount}
-              onChange={e => setAmount(e.target.value)}
-              required
-            />
-          </div>
+        <form onSubmit={handleSubmit} className="contents">
+          <DialogBody className="space-y-4">
+            <div className="space-y-2">
+              <Label>From</Label>
+              <Select value={from} onValueChange={setFrom}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {group.members.map(m => <SelectItem key={m.id} value={m.id}>{m.username}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>To</Label>
+              <Select value={to} onValueChange={setTo}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {group.members.map(m => <SelectItem key={m.id} value={m.id}>{m.username}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>Amount ({group.currency})</Label>
+              <Input
+                type="number"
+                step="any"
+                min="0"
+                placeholder="0.00"
+                value={amount}
+                onChange={e => setAmount(e.target.value)}
+                required
+              />
+            </div>
+          </DialogBody>
           {error && <p className="text-sm text-destructive">{error}</p>}
-          <div className="flex gap-2 justify-end">
+          <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
             <Button type="submit">Record</Button>
-          </div>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
