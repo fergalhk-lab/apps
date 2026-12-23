@@ -51,6 +51,18 @@ func listGroupsHandler(groups *service.GroupService, logger *zap.Logger) http.Ha
 	}
 }
 
+func listAllGroupsHandler(groups *service.GroupService, logger *zap.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		list, err := groups.ListAllGroups(r.Context())
+		if err != nil {
+			logger.Error("list all groups failed", zap.Error(err))
+			writeError(w, http.StatusInternalServerError, "failed to list groups")
+			return
+		}
+		writeJSON(w, http.StatusOK, list)
+	}
+}
+
 func getGroupHandler(groups *service.GroupService, logger *zap.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		groupID := r.PathValue("id")
