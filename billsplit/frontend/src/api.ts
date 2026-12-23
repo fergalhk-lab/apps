@@ -89,6 +89,8 @@ export type EventsResponse = {
 
 export type UserSummary = { id: string; username: string }
 
+export type UserConfig = { favouriteGroupID: string }
+
 export type CurrenciesResponse = {
   base: string
   rates: Record<string, number>
@@ -170,4 +172,8 @@ export const api = {
     request<{ code: string }>('POST', '/admin/invites', { isAdmin }),
 
   getCurrencies: () => request<CurrenciesResponse>('GET', '/currencies'),
+
+  getConfig: () => request<UserConfig>('GET', '/config'),
+
+  setConfig: (cfg: UserConfig) => request<UserConfig>('PUT', '/config', cfg),
 }

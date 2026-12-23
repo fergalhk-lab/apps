@@ -7,8 +7,17 @@ import { disableGoogleAutoSelect } from '@/lib/googleIdentity'
 import Sidebar from '@/components/Sidebar'
 import CreateGroupDialog from '@/components/CreateGroupDialog'
 
+export type ShellContext = {
+  reloadGroups: () => void
+  userId: string
+  favouriteGroupId: string
+  configLoaded: boolean
+}
+
 export default function AppShell() {
   const [groups, setGroups] = useState<Group[]>([])
+  const [favouriteGroupId, setFavouriteGroupId] = useState('')
+  const [configLoaded, setConfigLoaded] = useState(false)
   const [showCreateGroup, setShowCreateGroup] = useState(false)
   const [showInvitePanel, setShowInvitePanel] = useState(false)
   const [inviteIsAdmin, setInviteIsAdmin] = useState(false)
@@ -31,9 +40,38 @@ export default function AppShell() {
     }
   }
 
-  useEffect(() => {
+  async function loadConfig() {
+    try {
+      const cfg = await api.getConfig()
+      setFavouriteGroupId(cfg.favouriteGroupID)
+    } catch {
+      // The favourite is optional, so keep the current state without a toast.
+    } finally {
+      setConfigLoaded(true)
+    }
+  }
+
+  // The server clears the favourite on delete and leave, so reload it with the groups.
+  function reloadGroups() {
     loadGroups()
-  }, []) // loadGroups is intentionally excluded — initial load only
+    loadConfig()
+  }
+
+  useEffect(() => {
+    reloadGroups()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []) // reloadGroups is intentionally excluded — initial load only
+
+  async function handleToggleFavourite(groupId: string) {
+    try {
+      const cfg = await api.setConfig({
+        favouriteGroupID: groupId === favouriteGroupId ? '' : groupId,
+      })
+      setFavouriteGroupId(cfg.favouriteGroupID)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to set favourite group')
+    }
+  }
 
   async function handleLogout() {
     try {
@@ -64,6 +102,8 @@ export default function AppShell() {
       <Sidebar
         groups={groups}
         activeGroupId={activeGroupId}
+        favouriteGroupId={favouriteGroupId}
+        onToggleFavourite={handleToggleFavourite}
         username={username}
         isAdmin={isAdmin}
         collapsed={collapsed}
@@ -85,7 +125,9 @@ export default function AppShell() {
       />
 
       <main className="flex-1 overflow-y-auto">
-        <Outlet context={{ reloadGroups: loadGroups, userId }} />
+        <Outlet
+          context={{ reloadGroups, userId, favouriteGroupId, configLoaded } satisfies ShellContext}
+        />
       </main>
 
       {showCreateGroup && (

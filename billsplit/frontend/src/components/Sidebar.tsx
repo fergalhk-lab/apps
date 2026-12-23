@@ -1,6 +1,6 @@
 // frontend/src/components/Sidebar.tsx
 import { Link } from 'react-router-dom'
-import { Sun, Moon, Monitor, Plus, ChevronLeft, ChevronRight, User } from 'lucide-react'
+import { Sun, Moon, Monitor, Plus, ChevronLeft, ChevronRight, User, Star } from 'lucide-react'
 import { type Group } from '@/api'
 import { formatSigned } from '@/lib/money'
 import { useTheme } from '@/components/ThemeProvider'
@@ -11,6 +11,8 @@ import { groupInitial } from '@/components/sidebar-utils'
 interface SidebarProps {
   groups: Group[]
   activeGroupId: string | null
+  favouriteGroupId: string
+  onToggleFavourite: (groupId: string) => void
   username: string
   isAdmin: boolean
   collapsed: boolean
@@ -29,6 +31,8 @@ interface SidebarProps {
 export default function Sidebar({
   groups,
   activeGroupId,
+  favouriteGroupId,
+  onToggleFavourite,
   username,
   isAdmin,
   collapsed,
@@ -101,24 +105,41 @@ export default function Sidebar({
               </span>
             </Link>
           ) : (
-            <Link
+            <div
               key={g.id}
-              to={`/groups/${g.id}`}
-              className={`flex items-center justify-between px-4 py-2 text-sm rounded-md mx-2 my-0.5 transition-colors ${
+              className={`flex items-center text-sm rounded-md mx-2 my-0.5 transition-colors ${
                 g.id === activeGroupId
                   ? 'bg-primary/10 text-primary font-medium'
                   : 'text-foreground hover:bg-muted'
               }`}
             >
-              <span className="truncate">{g.name}</span>
-              <span
-                className={`text-xs font-medium ml-2 flex-shrink-0 ${
-                  g.netBalance.amount >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'
-                }`}
+              <button
+                type="button"
+                onClick={() => onToggleFavourite(g.id)}
+                aria-pressed={g.id === favouriteGroupId}
+                aria-label={
+                  g.id === favouriteGroupId
+                    ? `Remove ${g.name} as favourite`
+                    : `Set ${g.name} as favourite`
+                }
+                className="flex-shrink-0 ml-2 p-1 rounded text-muted-foreground hover:text-foreground transition-colors"
               >
-                {formatSigned(g.netBalance)}
-              </span>
-            </Link>
+                <Star className="h-4 w-4" fill={g.id === favouriteGroupId ? 'currentColor' : 'none'} />
+              </button>
+              <Link
+                to={`/groups/${g.id}`}
+                className="flex-1 min-w-0 flex items-center justify-between pl-1 pr-4 py-2"
+              >
+                <span className="truncate">{g.name}</span>
+                <span
+                  className={`text-xs font-medium ml-2 flex-shrink-0 ${
+                    g.netBalance.amount >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'
+                  }`}
+                >
+                  {formatSigned(g.netBalance)}
+                </span>
+              </Link>
+            </div>
           )
         )}
 

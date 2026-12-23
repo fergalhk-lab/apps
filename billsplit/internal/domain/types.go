@@ -8,12 +8,13 @@ import (
 )
 
 type User struct {
-	ID          string   `json:"id"`
-	Username    string   `json:"username"`
-	GroupIDs    []string `json:"groupIds"`
-	IsAdmin     bool     `json:"isAdmin"`
-	GoogleSub   string   `json:"googleSub,omitempty"`
-	GoogleEmail string   `json:"googleEmail,omitempty"`
+	ID               string   `json:"id"`
+	Username         string   `json:"username"`
+	GroupIDs         []string `json:"groupIds"`
+	IsAdmin          bool     `json:"isAdmin"`
+	GoogleSub        string   `json:"googleSub,omitempty"`
+	GoogleEmail      string   `json:"googleEmail,omitempty"`
+	FavouriteGroupID string   `json:"favouriteGroupId,omitempty"`
 }
 
 type Invite struct {

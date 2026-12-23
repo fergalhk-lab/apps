@@ -194,6 +194,9 @@ func (gs *GroupService) LeaveGroup(ctx context.Context, groupID, userID string) 
 		for i := range ud.Users {
 			if ud.Users[i].ID == userID {
 				ud.Users[i].GroupIDs = removeString(ud.Users[i].GroupIDs, groupID)
+				if ud.Users[i].FavouriteGroupID == groupID {
+					ud.Users[i].FavouriteGroupID = ""
+				}
 			}
 		}
 		return json.Marshal(ud)
@@ -224,6 +227,9 @@ func (gs *GroupService) DeleteGroup(ctx context.Context, groupID string) error {
 		}
 		for i := range ud.Users {
 			ud.Users[i].GroupIDs = removeString(ud.Users[i].GroupIDs, groupID)
+			if ud.Users[i].FavouriteGroupID == groupID {
+				ud.Users[i].FavouriteGroupID = ""
+			}
 		}
 		return json.Marshal(ud)
 	})

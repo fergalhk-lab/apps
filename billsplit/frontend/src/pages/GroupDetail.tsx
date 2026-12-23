@@ -9,14 +9,13 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import AddExpenseModal from '@/components/AddExpenseModal'
 import AddSettlementModal from '@/components/AddSettlementModal'
-
-type OutletContext = { reloadGroups: () => void; userId: string }
+import { type ShellContext } from '@/components/AppShell'
 
 const LIMIT = 20
 
 export default function GroupDetail() {
   const { groupId } = useParams<{ groupId: string }>()
-  const { reloadGroups, userId } = useOutletContext<OutletContext>()
+  const { reloadGroups, userId } = useOutletContext<ShellContext>()
   const [group, setGroup] = useState<Group | null>(null)
   const [events, setEvents] = useState<GroupEvent[]>([])
   const [total, setTotal] = useState(0)

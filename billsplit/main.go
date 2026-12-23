@@ -63,6 +63,7 @@ func main() {
 		Settlements: service.NewSettlementService(store, logger),
 		Invites:     service.NewInviteService(store, logger),
 		FXRates:     fxrates.NewCache(store, logger),
+		Config:      service.NewConfigService(store, logger),
 	}
 
 	apiRouter := handler.NewRouter(svc, logger, cfg.SecureCookie, cfg.GoogleClientID)
