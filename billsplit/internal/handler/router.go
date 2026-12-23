@@ -18,6 +18,8 @@ type Services struct {
 	Invites     *service.InviteService
 	FXRates     *fxrates.Cache
 	Config      *service.ConfigService
+	// Inference is nil when expense image inference is not configured.
+	Inference ExpenseInferrer
 }
 
 func NewRouter(svc Services, logger *zap.Logger, secureCookie bool, googleClientID string) http.Handler {
@@ -52,6 +54,9 @@ func NewRouter(svc Services, logger *zap.Logger, secureCookie bool, googleClient
 	mux.Handle("POST /api/groups/{id}/expenses", middleware.RequireAuth(svc.Auth, http.HandlerFunc(addExpenseHandler(svc.Expenses, svc.Groups, svc.FXRates, logger))))
 	mux.Handle("GET /api/groups/{id}/expenses", middleware.RequireAuth(svc.Auth, http.HandlerFunc(listEventsHandler(svc.Expenses, logger))))
 	mux.Handle("DELETE /api/groups/{id}/expenses/{eventId}", middleware.RequireAuth(svc.Auth, http.HandlerFunc(cancelExpenseHandler(svc.Expenses))))
+
+	// Inference
+	mux.Handle("POST /api/inference/expense-image", middleware.RequireAuth(svc.Auth, http.HandlerFunc(expenseImageHandler(svc.Inference, svc.FXRates, logger))))
 
 	// Settlements
 	mux.Handle("POST /api/groups/{id}/settlements", middleware.RequireAuth(svc.Auth, http.HandlerFunc(addSettlementHandler(svc.Settlements))))
