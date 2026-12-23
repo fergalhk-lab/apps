@@ -53,7 +53,9 @@ export function computeSplits(
     return toSplits(allocate(total.amount, pcts))
   }
 
-  return toSplits(members.map(m => parseMoney(fixed[m], currency)?.amount ?? 0))
+  // An empty field is zero; a field that cannot be parsed invalidates the split.
+  const amounts = members.map(m => fixed[m].trim() ? parseMoney(fixed[m], currency)?.amount : 0)
+  return amounts.every(a => a !== undefined) ? toSplits(amounts) : null
 }
 
 interface Props {
@@ -104,7 +106,9 @@ export default function AddExpenseModal({ group, currentUsername, onClose, onSav
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setError('')
-    if (amount && !total) {
+    const invalidFixed = splitMode === 'fixed' &&
+      group.members.some(m => fixed[m].trim() && !parseMoney(fixed[m], currency))
+    if ((amount && !total) || invalidFixed) {
       setError(`Enter an amount with at most ${exponent(currency)} decimal places`)
       return
     }

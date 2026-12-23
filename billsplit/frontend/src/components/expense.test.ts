@@ -23,10 +23,17 @@ describe('computeSplits', () => {
     expect(result).toEqual({ Alice: gbp(5000), Bob: gbp(3050), Carol: gbp(1950) })
   })
 
-  it('fixed: uses zero for an empty or invalid field', () => {
-    const fixed = { Alice: '100', Bob: '', Carol: '0.001' }
+  it('fixed: uses zero for an empty field', () => {
+    const fixed = { Alice: '100', Bob: '', Carol: '  ' }
     const result = computeSplits('fixed', gbp(10000), members, {}, fixed, {})
     expect(result).toEqual({ Alice: gbp(10000), Bob: gbp(0), Carol: gbp(0) })
+  })
+
+  it('fixed: returns null for a non-empty field it cannot represent', () => {
+    const fixed = (invalid: string) => ({ Alice: '100', Bob: '', Carol: invalid })
+    expect(computeSplits('fixed', gbp(10000), members, {}, fixed('0.001'), {})).toBeNull()
+    const jpy = { amount: 100, currency: 'JPY' }
+    expect(computeSplits('fixed', jpy, members, {}, fixed('0.5'), {})).toBeNull()
   })
 
   it('returns null for zero shares sum', () => {
