@@ -19,6 +19,8 @@ export interface NavProps {
   canInvite: boolean
   canManageUsers: boolean
   onManageUsers: () => void
+  canManageFX: boolean
+  onManageFX: () => void
   onNewGroup: () => void
   onLogout: () => void
   showInvitePanel: boolean
@@ -45,6 +47,8 @@ export function NavContent({
   canInvite,
   canManageUsers,
   onManageUsers,
+  canManageFX,
+  onManageFX,
   collapsed = false,
   headerAction,
   onSelectGroup,
@@ -165,8 +169,8 @@ export function NavContent({
 
       <Separator />
 
-      {/* Invite and user management — hidden when collapsed */}
-      {!collapsed && (canInvite || canManageUsers) && (
+      {/* Invite, user management and FX admin — hidden when collapsed */}
+      {!collapsed && (canInvite || canManageUsers || canManageFX) && (
         <div className="px-4 py-1">
           {canInvite && (
             <div>
@@ -209,6 +213,16 @@ export function NavContent({
                 className="flex items-center min-h-6 coarse:min-h-11 text-xs text-muted-foreground hover:text-foreground transition-colors"
               >
                 Manage users
+              </button>
+            </div>
+          )}
+          {canManageFX && (
+            <div>
+              <button
+                onClick={onManageFX}
+                className="flex items-center min-h-6 coarse:min-h-11 text-xs text-muted-foreground hover:text-foreground transition-colors"
+              >
+                FX admin
               </button>
             </div>
           )}

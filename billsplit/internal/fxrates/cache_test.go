@@ -8,6 +8,7 @@ import (
 
 	"github.com/fergalhk-lab/apps/billsplit/internal/fxrates"
 	"github.com/fergalhk-lab/apps/billsplit/internal/store"
+	"github.com/fergalhk-lab/apps/billsplit/internal/testutil"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap/zaptest"
 )
@@ -76,4 +77,35 @@ func TestCache_ErrorWhenRatesAbsent(t *testing.T) {
 	c := fxrates.NewCache(fs, zaptest.NewLogger(t))
 	_, err := c.Get(context.Background())
 	require.Error(t, err)
+}
+
+func TestCache_ReadFresh_ReturnsNewFileWhileGetStaysCached(t *testing.T) {
+	st := testutil.NewTestStore(t)
+	ctx := context.Background()
+	synced := time.Date(2026, 12, 23, 6, 0, 0, 0, time.UTC)
+	require.NoError(t, st.ForceWriteObject(ctx, fxrates.S3Key, marshalRates(t, fxrates.Rates{
+		Base: "USD", Rates: map[string]float64{"USD": 1, "EUR": 0.9},
+	})))
+	c := fxrates.NewCache(st, zaptest.NewLogger(t))
+	_, err := c.Get(ctx) // fills the cache
+	require.NoError(t, err)
+
+	require.NoError(t, st.ForceWriteObject(ctx, fxrates.S3Key, marshalRates(t, fxrates.Rates{
+		Base: "USD", Rates: map[string]float64{"USD": 1, "EUR": 0.5}, SyncedAt: synced,
+	})))
+
+	fresh, err := c.ReadFresh(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 0.5, fresh.Rates["EUR"])
+	require.True(t, synced.Equal(fresh.SyncedAt))
+
+	cached, err := c.Get(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 0.9, cached.Rates["EUR"])
+}
+
+func TestCache_ReadFresh_MissingFile(t *testing.T) {
+	c := fxrates.NewCache(testutil.NewTestStore(t), zaptest.NewLogger(t))
+	_, err := c.ReadFresh(context.Background())
+	require.ErrorIs(t, err, store.ErrNotFound)
 }

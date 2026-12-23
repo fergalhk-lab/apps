@@ -53,6 +53,9 @@ func NewRouter(svc Services, logger *zap.Logger, secureCookie bool, googleClient
 	// Currencies
 	mux.Handle("GET /api/currencies", middleware.RequireAuth(svc.Auth, http.HandlerFunc(currenciesHandler(svc.FXRates, logger))))
 
+	// FX admin
+	mux.Handle("GET /api/admin/fxrates", middleware.RequirePermission(svc.Auth, svc.AuthZ.ManageFX, logger, http.HandlerFunc(fxAdminHandler(svc.FXRates, logger))))
+
 	// Expenses
 	mux.Handle("POST /api/groups/{id}/expenses", middleware.RequireAuth(svc.Auth, http.HandlerFunc(addExpenseHandler(svc.Expenses, svc.Groups, svc.FXRates, logger))))
 	mux.Handle("GET /api/groups/{id}/expenses", middleware.RequireAuth(svc.Auth, http.HandlerFunc(listEventsHandler(svc.Expenses, logger))))

@@ -9,6 +9,7 @@ import Sidebar, { type NavProps } from '@/components/Sidebar'
 import NavDrawer from '@/components/NavDrawer'
 import CreateGroupDialog from '@/components/CreateGroupDialog'
 import ManageUsersDialog from '@/components/ManageUsersDialog'
+import FXAdminDialog from '@/components/FXAdminDialog'
 
 export type ShellContext = {
   /** Settles when the group load completes or fails. */
@@ -33,6 +34,7 @@ export default function AppShell() {
   const [preferencesLoaded, setPreferencesLoaded] = useState(false)
   const [showCreateGroup, setShowCreateGroup] = useState(false)
   const [showManageUsers, setShowManageUsers] = useState(false)
+  const [showFXAdmin, setShowFXAdmin] = useState(false)
   const [showInvitePanel, setShowInvitePanel] = useState(false)
   const [inviteCode, setInviteCode] = useState('')
   const [collapsed, setCollapsed] = useState(
@@ -137,6 +139,8 @@ export default function AppShell() {
     canInvite: canInvite(me),
     canManageUsers: me?.isAdmin ?? false,
     onManageUsers: () => setShowManageUsers(true),
+    canManageFX: me?.isAdmin ?? false,
+    onManageFX: () => setShowFXAdmin(true),
     onNewGroup: openCreateGroup,
     onLogout: handleLogout,
     showInvitePanel,
@@ -193,6 +197,7 @@ export default function AppShell() {
       )}
 
       {showManageUsers && <ManageUsersDialog onClose={() => setShowManageUsers(false)} />}
+      {showFXAdmin && <FXAdminDialog onClose={() => setShowFXAdmin(false)} />}
     </div>
   )
 }

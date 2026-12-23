@@ -107,4 +107,12 @@ describe('permissions api', () => {
     expect(init.method).toBe('PUT')
     expect(JSON.parse(init.body)).toEqual({ invite: true })
   })
+
+  it('getFXAdmin gets /api/admin/fxrates', async () => {
+    const fetchMock = stubFetch(200, { base: 'USD', rates: {}, providerUpdatedAt: '', syncedAt: null })
+    await api.getFXAdmin()
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('/api/admin/fxrates')
+    expect(init.method).toBe('GET')
+  })
 })
