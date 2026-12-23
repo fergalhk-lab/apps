@@ -3,6 +3,8 @@ import { formatUtcTime, sortedRates } from './fxAdmin'
 
 describe('formatUtcTime', () => {
   it('is "unknown" for null', () => expect(formatUtcTime(null)).toBe('unknown'))
+  it('is "unknown" for a date that does not parse', () =>
+    expect(formatUtcTime('not a date')).toBe('unknown'))
   it('formats in UTC to the minute', () =>
     expect(formatUtcTime('2026-12-23T06:00:45Z')).toBe('2026-12-23 06:00 UTC'))
   it('converts an offset time to UTC', () =>

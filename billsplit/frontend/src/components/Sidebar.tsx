@@ -169,7 +169,7 @@ export function NavContent({
 
       <Separator />
 
-      {/* Invite and user management — hidden when collapsed */}
+      {/* Invite, user management and FX admin — hidden when collapsed */}
       {!collapsed && (canInvite || canManageUsers || canManageFX) && (
         <div className="px-4 py-1">
           {canInvite && (

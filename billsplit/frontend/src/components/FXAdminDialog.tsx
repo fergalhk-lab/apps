@@ -44,7 +44,7 @@ export default function FXAdminDialog({ onClose }: Props) {
                 <dt className="text-muted-foreground">Base</dt>
                 <dd>{fx.base}</dd>
               </dl>
-              <div className="max-h-72 overflow-y-auto border rounded-md">
+              <div className="border rounded-md">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b">
@@ -53,7 +53,7 @@ export default function FXAdminDialog({ onClose }: Props) {
                     </tr>
                   </thead>
                   <tbody className="divide-y">
-                    {sortedRates(fx.rates).map(([code, rate]) => (
+                    {sortedRates(fx.rates ?? {}).map(([code, rate]) => (
                       <tr key={code}>
                         <td className="px-3 py-1">{code}</td>
                         <td className="px-3 py-1 text-right tabular-nums">{rate}</td>

@@ -1,7 +1,10 @@
 export function formatUtcTime(iso: string | null): string {
   if (iso === null) return 'unknown'
+  const date = new Date(iso)
+  // toISOString throws for an invalid date, and a throw in render unmounts the app.
+  if (Number.isNaN(date.getTime())) return 'unknown'
   // toISOString is always UTC: 'YYYY-MM-DDTHH:mm:ss.sssZ'.
-  return `${new Date(iso).toISOString().slice(0, 16).replace('T', ' ')} UTC`
+  return `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`
 }
 
 export function sortedRates(rates: Record<string, number>): [string, number][] {
