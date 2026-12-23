@@ -40,7 +40,7 @@ func NewRouter(svc Services, logger *zap.Logger, secureCookie bool, googleClient
 	// Users
 	mux.Handle("GET /api/users", middleware.RequireAuth(svc.Auth, http.HandlerFunc(listUsersHandler(svc.Auth, logger))))
 	mux.Handle("GET /api/me", middleware.RequireAuth(svc.Auth, http.HandlerFunc(meHandler(svc.Users, logger))))
-	mux.Handle("PUT /api/users/{id}/permissions", middleware.RequireAdmin(svc.Auth, http.HandlerFunc(setPermissionsHandler(svc.Users, logger))))
+	mux.Handle("PUT /api/users/{id}/permissions", middleware.RequirePermission(svc.Auth, svc.AuthZ.ManageUsers, logger, http.HandlerFunc(setPermissionsHandler(svc.Users, logger))))
 
 	// Preferences
 	mux.Handle("PUT /api/preferences", middleware.RequireAuth(svc.Auth, http.HandlerFunc(putPreferencesHandler(svc.Preferences, logger))))

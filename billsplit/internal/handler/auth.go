@@ -29,7 +29,6 @@ func setSessionCookie(w http.ResponseWriter, sess service.Session, secure bool) 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"id":       sess.Claims.UserID,
 		"username": sess.Claims.Username,
-		"isAdmin":  sess.Claims.IsAdmin,
 	})
 }
 

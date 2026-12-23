@@ -56,7 +56,7 @@ describe('google auth api', () => {
   })
 
   it('googleLogin stores identity on 200', async () => {
-    stubFetch(200, { id: 'u1', username: 'alice', isAdmin: true })
+    stubFetch(200, { id: 'u1', username: 'alice' })
     const result = await api.googleLogin('cred')
     expect(result.kind).toBe('signedIn')
     expect(getIdentity()).toEqual({ userId: 'u1', username: 'alice' })
@@ -70,7 +70,7 @@ describe('google auth api', () => {
   })
 
   it('register sends credential and stores identity', async () => {
-    const fetchMock = stubFetch(200, { id: 'u1', username: 'bob', isAdmin: false })
+    const fetchMock = stubFetch(200, { id: 'u1', username: 'bob' })
     await api.register('c', 'bob', 'i')
     const init = fetchMock.mock.calls[0][1]
     expect(JSON.parse(init.body)).toEqual({ credential: 'c', username: 'bob', inviteCode: 'i' })

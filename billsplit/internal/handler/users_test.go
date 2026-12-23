@@ -110,7 +110,20 @@ func TestInvites_BodyCannotMakeAdminInvite(t *testing.T) {
 	code := inviteCodeFrom(t, serve(router, http.MethodPost, "/api/invites", `{"isAdmin":true}`, bob))
 
 	rr := postJSON(router, "/api/auth/register", registerBody("dave", "dave", code))
-	requireSessionResponse(t, rr, "dave") // asserts isAdmin is false
+	require.Equal(t, http.StatusOK, rr.Code, "register dave: %s", rr.Body.String())
+	dave := sessionCookie(rr)
+	require.NotNil(t, dave)
+
+	rr = serve(router, http.MethodGet, "/api/me", "", dave)
+	require.Equal(t, http.StatusOK, rr.Code)
+	var me struct {
+		Username string `json:"username"`
+		IsAdmin  *bool  `json:"isAdmin"`
+	}
+	require.NoError(t, json.NewDecoder(rr.Body).Decode(&me))
+	assert.Equal(t, "dave", me.Username)
+	require.NotNil(t, me.IsAdmin, "me response must include isAdmin")
+	assert.False(t, *me.IsAdmin)
 }
 
 func TestInvites_RequiresAuth(t *testing.T) {

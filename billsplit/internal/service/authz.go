@@ -16,6 +16,8 @@ import (
 type AuthZService interface {
 	// Invite reports whether the user can create invites.
 	Invite(ctx context.Context, userID string) (bool, error)
+	// ManageUsers reports whether the user can change other users' permissions.
+	ManageUsers(ctx context.Context, userID string) (bool, error)
 }
 
 // StoreAuthZ reads permissions from the stored users, so a change applies at once.
@@ -33,21 +35,41 @@ func NewAuthZService(s store.Store, logger *zap.Logger) *StoreAuthZ {
 // Invite reports whether the user can create invites. Admins always can.
 // An unknown user cannot.
 func (a *StoreAuthZ) Invite(ctx context.Context, userID string) (bool, error) {
+	u, ok, err := a.user(ctx, userID)
+	if err != nil || !ok {
+		return false, err
+	}
+	return u.IsAdmin || u.Permissions.Invite, nil
+}
+
+// ManageUsers reports whether the user can change other users' permissions.
+// Only admins can. An unknown user cannot.
+func (a *StoreAuthZ) ManageUsers(ctx context.Context, userID string) (bool, error) {
+	u, ok, err := a.user(ctx, userID)
+	if err != nil || !ok {
+		return false, err
+	}
+	return u.IsAdmin, nil
+}
+
+// user reads the stored user. It reports false for an unknown user and for
+// an empty store.
+func (a *StoreAuthZ) user(ctx context.Context, userID string) (domain.User, bool, error) {
 	data, _, err := a.store.ReadObject(ctx, usersKey)
 	if errors.Is(err, store.ErrNotFound) {
-		return false, nil
+		return domain.User{}, false, nil
 	}
 	if err != nil {
-		return false, err
+		return domain.User{}, false, err
 	}
 	var ud domain.UsersData
 	if err := json.Unmarshal(data, &ud); err != nil {
-		return false, fmt.Errorf("corrupt users data: %w", err)
+		return domain.User{}, false, fmt.Errorf("corrupt users data: %w", err)
 	}
 	for _, u := range ud.Users {
 		if u.ID == userID {
-			return u.IsAdmin || u.Permissions.Invite, nil
+			return u, true, nil
 		}
 	}
-	return false, nil
+	return domain.User{}, false, nil
 }
