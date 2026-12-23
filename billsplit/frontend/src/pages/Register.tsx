@@ -57,7 +57,7 @@ export default function Register() {
                 required
               />
             </div>
-            {error && <p className="text-sm text-destructive">{error}</p>}
+            {error && <p className="text-sm text-negative">{error}</p>}
             <Button type="submit" className="w-full">Create account</Button>
           </form>
           <p className="mt-4 text-sm text-center text-muted-foreground">

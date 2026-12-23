@@ -48,21 +48,21 @@ function lookFor(status: ScanStatus, dragging: boolean): Look {
       }
     case 'done':
       return {
-        container: 'border-green-600/50 bg-green-600/10',
+        container: 'border-positive/50 bg-positive/10',
         Icon: CircleCheck,
-        iconClass: 'text-green-600 dark:text-green-400',
+        iconClass: 'text-positive',
         title: 'Filled in from your image',
         body: `Check the ${fieldsPhrase(status.fields)} below.`,
         action: 'Use a different image',
       }
     case 'error':
       return {
-        container: 'border-destructive/50 bg-destructive/10 dark:border-red-400/50',
+        container: 'border-negative/50 bg-negative/10',
         Icon: TriangleAlert,
-        iconClass: 'text-destructive dark:text-red-400',
+        iconClass: 'text-negative',
         title: 'Could not read the image',
         body: status.message,
-        bodyClass: 'text-red-700 dark:text-red-400',
+        bodyClass: 'text-negative',
         action: 'Try a different image',
       }
   }

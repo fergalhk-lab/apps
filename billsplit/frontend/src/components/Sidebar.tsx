@@ -93,10 +93,10 @@ export function NavContent({
               className="flex items-center justify-center py-1 mx-1 my-0.5 coarse:mx-0 coarse:min-h-11"
             >
               <span
-                className={`w-7 h-7 rounded-md flex items-center justify-center text-xs font-bold text-white transition-all ${
+                className={`w-7 h-7 rounded-md flex items-center justify-center text-xs font-bold transition-all ${
                   g.id === activeGroupId
-                    ? 'bg-primary ring-2 ring-primary ring-offset-1'
-                    : 'bg-muted-foreground/50'
+                    ? 'bg-primary text-primary-foreground ring-2 ring-primary ring-offset-1 ring-offset-background'
+                    : 'bg-muted text-foreground'
                 }`}
               >
                 {groupInitial(g.name)}
@@ -107,8 +107,8 @@ export function NavContent({
               key={g.id}
               className={`flex items-center text-sm rounded-md mx-2 my-0.5 transition-colors ${
                 g.id === activeGroupId
-                  ? 'bg-primary/10 text-primary font-medium'
-                  : 'text-foreground hover:bg-muted'
+                  ? 'bg-primary/[0.04] text-primary font-medium ring-1 ring-inset ring-primary/30'
+                  : 'text-foreground hover:bg-muted/50'
               }`}
             >
               <button
@@ -132,7 +132,7 @@ export function NavContent({
                 <span className="truncate">{g.name}</span>
                 <span
                   className={`text-xs font-medium ml-2 flex-shrink-0 ${
-                    g.netBalance.amount >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'
+                    g.netBalance.amount >= 0 ? 'text-positive' : 'text-negative'
                   }`}
                 >
                   {formatSigned(g.netBalance)}

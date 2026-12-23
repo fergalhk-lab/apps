@@ -350,7 +350,7 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
                   </div>
                 ))}
                 {amount && (
-                  <p className={`text-xs ${percentageMismatch ? 'text-destructive' : 'text-green-600 dark:text-green-400'}`}>
+                  <p className={`text-xs ${percentageMismatch ? 'text-negative' : 'text-positive'}`}>
                     Total: {percentageSum.toFixed(2)}% of 100%
                   </p>
                 )}
@@ -373,14 +373,14 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
                   </div>
                 ))}
                 {total && (
-                  <p className={`text-xs ${splitsMismatch ? 'text-destructive' : 'text-green-600 dark:text-green-400'}`}>
+                  <p className={`text-xs ${splitsMismatch ? 'text-negative' : 'text-positive'}`}>
                     Splits total: {formatAmount(splitsTotal)} / {formatAmount(total)}
                   </p>
                 )}
               </div>
             )}
           </DialogBody>
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          {error && <p className="text-sm text-negative">{error}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
             <Button type="submit">Add</Button>

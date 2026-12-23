@@ -103,7 +103,7 @@ export default function AddSettlementModal({ group, onClose, onSaved, initialFro
               />
             </div>
           </DialogBody>
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          {error && <p className="text-sm text-negative">{error}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
             <Button type="submit">Record</Button>

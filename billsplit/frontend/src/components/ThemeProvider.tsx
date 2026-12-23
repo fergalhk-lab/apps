@@ -11,6 +11,8 @@ interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null)
 const STORAGE_KEY = 'billsplit_theme'
+// The inline script in index.html sets the same colours before the first paint.
+const THEME_COLOR = { light: '#ffffff', dark: '#020817' }
 
 function getSystemDark(): boolean {
   return window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -33,11 +35,12 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const resolvedTheme: 'light' | 'dark' =
     theme === 'system' ? (systemDark ? 'dark' : 'light') : theme
 
-  // Apply class to <html> element for Tailwind dark: variants
+  // Apply class to <html> element for Tailwind dark: variants, and colour the browser UI to match
   useEffect(() => {
     const root = document.documentElement
     root.classList.remove('light', 'dark')
     root.classList.add(resolvedTheme)
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_COLOR[resolvedTheme])
   }, [resolvedTheme])
 
   function setTheme(t: Theme) {

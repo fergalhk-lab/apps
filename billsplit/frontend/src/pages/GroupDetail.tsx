@@ -165,7 +165,7 @@ function GroupPage({ groupId }: { groupId: string }) {
           {Object.entries(group.balances ?? {}).sort(byName).map(([id, bal]) => (
             <div key={id} className="flex justify-between items-center gap-3">
               <span className="min-w-0 truncate text-sm">{nameOf(id)}</span>
-              <span className={`shrink-0 whitespace-nowrap tabular-nums text-sm font-semibold ${bal.amount >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
+              <span className={`shrink-0 whitespace-nowrap tabular-nums text-sm font-semibold ${bal.amount >= 0 ? 'text-positive' : 'text-negative'}`}>
                 {formatSigned(bal)}
               </span>
             </div>

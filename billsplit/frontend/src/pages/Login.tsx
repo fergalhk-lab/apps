@@ -52,7 +52,7 @@ export default function Login() {
         </CardHeader>
         <CardContent className="space-y-4">
           <div ref={buttonRef} className="flex justify-center" />
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          {error && <p className="text-sm text-negative">{error}</p>}
         </CardContent>
       </Card>
     </div>
