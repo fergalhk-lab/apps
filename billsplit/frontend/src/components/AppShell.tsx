@@ -199,7 +199,9 @@ export default function AppShell() {
         />
       )}
 
-      {showManageUsers && <ManageUsersDialog onClose={() => setShowManageUsers(false)} />}
+      {showManageUsers && (
+        <ManageUsersDialog currentUserId={userId} onClose={() => setShowManageUsers(false)} />
+      )}
       {showFXAdmin && <FXAdminDialog onClose={() => setShowFXAdmin(false)} />}
     </div>
   )

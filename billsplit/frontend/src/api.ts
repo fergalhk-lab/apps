@@ -180,6 +180,9 @@ export const api = {
   setUserPermissions: (userId: string, permissions: Permissions) =>
     request<Permissions>('PUT', `/users/${userId}/permissions`, permissions),
 
+  setUserAdmin: (userId: string, isAdmin: boolean) =>
+    request<{ isAdmin: boolean }>('PUT', `/users/${userId}/admin`, { isAdmin }),
+
   createGroup: (name: string, currency: string, members: string[]) =>
     request<{ id: string }>('POST', '/groups', { name, currency, members }),
 

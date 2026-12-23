@@ -108,6 +108,16 @@ describe('permissions api', () => {
     expect(JSON.parse(init.body)).toEqual({ invite: true })
   })
 
+  it('setUserAdmin puts the admin flag', async () => {
+    const fetchMock = stubFetch(200, { isAdmin: true })
+    const res = await api.setUserAdmin('u1', true)
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('/api/users/u1/admin')
+    expect(init.method).toBe('PUT')
+    expect(JSON.parse(init.body)).toEqual({ isAdmin: true })
+    expect(res).toEqual({ isAdmin: true })
+  })
+
   it('getFXAdmin gets /api/admin/fxrates', async () => {
     const fetchMock = stubFetch(200, { base: 'USD', rates: {}, providerUpdatedAt: '', syncedAt: null })
     await api.getFXAdmin()

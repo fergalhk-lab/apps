@@ -35,6 +35,12 @@ func (a *AuthZService) ManageUsers(ctx context.Context, userID string) (bool, er
 	return a.isAdmin(ctx, userID)
 }
 
+// SetAdmin reports whether the user can set the admin role of other users.
+// Only admins can. An unknown user cannot.
+func (a *AuthZService) SetAdmin(ctx context.Context, userID string) (bool, error) {
+	return a.isAdmin(ctx, userID)
+}
+
 // ManageFX reports whether the user can use the FX admin panel.
 // Only admins can. An unknown user cannot.
 func (a *AuthZService) ManageFX(ctx context.Context, userID string) (bool, error) {

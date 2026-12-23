@@ -46,3 +46,36 @@ func setPermissionsHandler(users *service.UserService, logger *zap.Logger) http.
 		writeJSON(w, http.StatusOK, permissions)
 	}
 }
+
+func setAdminHandler(users *service.UserService, logger *zap.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		// A pointer lets the handler find a missing field. Without it, an empty
+		// body removes the admin role.
+		var req struct {
+			IsAdmin *bool `json:"isAdmin"`
+		}
+		if !decodeOrBadRequest(w, r, &req) {
+			return
+		}
+		if req.IsAdmin == nil {
+			writeError(w, http.StatusBadRequest, "isAdmin is required")
+			return
+		}
+		err := users.SetAdmin(r.Context(), middleware.UserIDFromCtx(r), r.PathValue("id"), *req.IsAdmin)
+		if err != nil {
+			switch {
+			case errors.Is(err, service.ErrSelfAdminChange):
+				writeError(w, http.StatusConflict, err.Error())
+			case errors.Is(err, service.ErrNotAdmin):
+				writeError(w, http.StatusForbidden, err.Error())
+			case errors.Is(err, service.ErrUserNotFound):
+				writeError(w, http.StatusNotFound, err.Error())
+			default:
+				logger.Error("set admin failed", zap.Error(err))
+				writeError(w, http.StatusInternalServerError, "failed to set admin")
+			}
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"isAdmin": *req.IsAdmin})
+	}
+}

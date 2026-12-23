@@ -150,3 +150,121 @@ func TestListUsers_IncludesPermissions(t *testing.T) {
 	}
 	assert.Equal(t, map[string]bool{"alice": false, "bob": true}, invite)
 }
+
+// registerAdmin registers an admin user and returns their ID.
+func registerAdmin(t *testing.T, s usersTest) string {
+	t.Helper()
+	ctx := context.Background()
+	code, err := s.invites.GenerateInvite(ctx, true)
+	require.NoError(t, err)
+	session, err := s.auth.RegisterWithGoogle(ctx, "admin", "admin", code)
+	require.NoError(t, err)
+	return session.Claims.UserID
+}
+
+func TestSetAdmin_GrantsAndRemoves(t *testing.T) {
+	s := setupUsersTest(t)
+	ctx := context.Background()
+	adminID := registerAdmin(t, s)
+	ids := registerUsers(t, s.auth, s.invites, "bob")
+
+	require.NoError(t, s.users.SetAdmin(ctx, adminID, ids["bob"], true))
+	me, err := s.users.Me(ctx, ids["bob"])
+	require.NoError(t, err)
+	assert.True(t, me.IsAdmin)
+
+	require.NoError(t, s.users.SetAdmin(ctx, adminID, ids["bob"], false))
+	me, err = s.users.Me(ctx, ids["bob"])
+	require.NoError(t, err)
+	assert.False(t, me.IsAdmin)
+}
+
+func TestSetAdmin_RejectsSelfChange(t *testing.T) {
+	s := setupUsersTest(t)
+	ctx := context.Background()
+	adminID := registerAdmin(t, s)
+
+	require.ErrorIs(t, s.users.SetAdmin(ctx, adminID, adminID, false), service.ErrSelfAdminChange)
+	require.ErrorIs(t, s.users.SetAdmin(ctx, adminID, adminID, true), service.ErrSelfAdminChange)
+
+	me, err := s.users.Me(ctx, adminID)
+	require.NoError(t, err)
+	assert.True(t, me.IsAdmin)
+}
+
+func TestSetAdmin_ActorNotAdmin(t *testing.T) {
+	s := setupUsersTest(t)
+	ctx := context.Background()
+	registerAdmin(t, s)
+	ids := registerUsers(t, s.auth, s.invites, "bob", "carol")
+
+	require.ErrorIs(t, s.users.SetAdmin(ctx, ids["bob"], ids["carol"], true), service.ErrNotAdmin)
+	require.ErrorIs(t, s.users.SetAdmin(ctx, "no-such-id", ids["carol"], true), service.ErrNotAdmin)
+
+	me, err := s.users.Me(ctx, ids["carol"])
+	require.NoError(t, err)
+	assert.False(t, me.IsAdmin)
+}
+
+func TestSetAdmin_UnknownTarget(t *testing.T) {
+	s := setupUsersTest(t)
+	ctx := context.Background()
+	adminID := registerAdmin(t, s)
+
+	require.ErrorIs(t, s.users.SetAdmin(ctx, adminID, "nobody", true), service.ErrUserNotFound)
+}
+
+func TestSetAdmin_KeepsPermissions(t *testing.T) {
+	s := setupUsersTest(t)
+	ctx := context.Background()
+	adminID := registerAdmin(t, s)
+	ids := registerUsers(t, s.auth, s.invites, "bob", "carol")
+	_, err := s.users.SetPermissions(ctx, ids["bob"], domain.Permissions{Invite: true})
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		username   string
+		wantInvite bool
+	}{
+		{"bob", true},
+		{"carol", false},
+	} {
+		require.NoError(t, s.users.SetAdmin(ctx, adminID, ids[tc.username], true))
+		require.NoError(t, s.users.SetAdmin(ctx, adminID, ids[tc.username], false))
+
+		me, err := s.users.Me(ctx, ids[tc.username])
+		require.NoError(t, err)
+		assert.Equal(t, tc.wantInvite, me.Permissions.Invite)
+	}
+}
+
+// Two admins remove the role from each other at the same time. Only one removal
+// must succeed, so that one admin remains.
+func TestSetAdmin_CrossedRemovalKeepsOneAdmin(t *testing.T) {
+	st := testutil.NewTestStore(t)
+	logger := zaptest.NewLogger(t)
+	s := usersTest{
+		auth:    service.NewAuthService(st, testutil.NewFakeGoogleVerifier(), "secret", testAuthExpiry, logger),
+		invites: service.NewInviteService(st, logger),
+		users:   service.NewUserService(st, logger),
+	}
+	ctx := context.Background()
+	aliceID := registerAdmin(t, s)
+	bobID := registerUsers(t, s.auth, s.invites, "bob")["bob"]
+	require.NoError(t, s.users.SetAdmin(ctx, aliceID, bobID, true))
+
+	// Bob removes the role of Alice between the read and the write of the call
+	// under test. The write then fails with a conflict.
+	racing := service.NewUserService(&beforeFirstWriteStore{Store: st, hook: func() {
+		require.NoError(t, s.users.SetAdmin(ctx, bobID, aliceID, false))
+	}}, logger)
+
+	require.ErrorIs(t, racing.SetAdmin(ctx, aliceID, bobID, false), service.ErrNotAdmin)
+
+	alice, err := s.users.Me(ctx, aliceID)
+	require.NoError(t, err)
+	assert.False(t, alice.IsAdmin)
+	bob, err := s.users.Me(ctx, bobID)
+	require.NoError(t, err)
+	assert.True(t, bob.IsAdmin)
+}
