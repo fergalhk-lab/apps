@@ -142,8 +142,23 @@ function GroupPage({ groupId }: { groupId: string }) {
   const nameOf = (id: string) => memberName(group.members, id)
   const byName = ([a]: [string, unknown], [b]: [string, unknown]) => nameOf(a).localeCompare(nameOf(b))
 
+  // Rendered twice, with one copy shown at each width, so that the tab order follows the visual order.
+  const deleteGroupSection = (
+    <section className="space-y-2 border-t border-border pt-6">
+      <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider">Delete group</h2>
+      <p className="text-sm text-muted-foreground">
+        {hasOutstandingBalances
+          ? 'Settle all balances before you delete this group.'
+          : 'This removes the group and its history for all members.'}
+      </p>
+      <Button variant="destructive" disabled={hasOutstandingBalances} onClick={() => setConfirmDeleteGroup(true)}>
+        Delete group
+      </Button>
+    </section>
+  )
+
   return (
-    <div className="p-4 sm:p-6 max-w-2xl mx-auto space-y-6">
+    <div className="p-4 sm:p-6 max-w-2xl xl:max-w-6xl mx-auto space-y-6">
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
@@ -156,172 +171,171 @@ function GroupPage({ groupId }: { groupId: string }) {
         </div>
       </div>
 
-      {/* Balances */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-sm font-medium text-muted-foreground uppercase tracking-wider">
-            Balances
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2">
-          {Object.entries(group.balances ?? {}).sort(byName).map(([id, bal]) => (
-            <div key={id} className="flex justify-between items-center gap-3">
-              <span className="min-w-0 truncate text-sm">{nameOf(id)}</span>
-              <span className={`shrink-0 whitespace-nowrap tabular-nums text-sm font-semibold ${bal.amount >= 0 ? 'text-positive' : 'text-negative'}`}>
-                {formatSigned(bal)}
-              </span>
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-
-      {/* Settle up */}
-      {(group.settlements?.length ?? 0) > 0 && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-medium text-muted-foreground uppercase tracking-wider">
-              Settle up
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {group.settlements!.map((s, i) => (
-              <div key={i} className="flex justify-between items-center gap-3">
-                <div className="min-w-0 break-words text-sm">
-                  <span className="font-medium">{nameOf(s.from)}</span>{' '}
-                  <span className="text-muted-foreground mx-1">→</span>{' '}
-                  <span className="font-medium">{nameOf(s.to)}</span>
-                </div>
-                <div className="flex shrink-0 items-center gap-3">
-                  <span className="whitespace-nowrap tabular-nums text-sm font-semibold">
-                    {formatMoney(s.amount)}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] xl:items-start xl:gap-8">
+        {/* Left column. The negative margin and the padding keep focus rings inside the scroll box. */}
+        <div className="space-y-6 xl:sticky xl:top-5 xl:-m-1 xl:max-h-[calc(100dvh-2.5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] xl:overflow-y-auto xl:p-1">
+          {/* Balances */}
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-sm font-medium text-muted-foreground uppercase tracking-wider">
+                Balances
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {Object.entries(group.balances ?? {}).sort(byName).map(([id, bal]) => (
+                <div key={id} className="flex justify-between items-center gap-3">
+                  <span className="min-w-0 truncate text-sm">{nameOf(id)}</span>
+                  <span className={`shrink-0 whitespace-nowrap tabular-nums text-sm font-semibold ${bal.amount >= 0 ? 'text-positive' : 'text-negative'}`}>
+                    {formatSigned(bal)}
                   </span>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => { setSettlementPrefill(s); setShowSettlement(true) }}
-                  >
-                    Pay
-                  </Button>
                 </div>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      )}
+              ))}
+            </CardContent>
+          </Card>
 
-      {/* History */}
-      <div className="space-y-2">
-        <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider">History</h2>
-
-        {events.length === 0 && (
-          <p className="text-sm text-muted-foreground py-4 text-center">No transactions yet.</p>
-        )}
-
-        {events.map(e => {
-          const expanded = expandedId === e.id
-          const detailsId = `expense-${e.id}-details`
-          return (
-            <Card key={e.id}>
-              {e.type === 'expense' && (
-                <>
-                  <button
-                    type="button"
-                    aria-expanded={expanded}
-                    aria-controls={detailsId}
-                    onClick={() => setExpandedId(expanded ? null : e.id)}
-                    className="flex w-full justify-between items-start gap-4 rounded-lg px-4 py-3 text-left ring-offset-background transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                  >
-                    <span className="min-w-0 break-words">
-                      <span className="block font-medium text-sm">{e.description}</span>
-                      <span className="block text-xs text-muted-foreground">
-                        Paid by {nameOf(e.paidBy!)} · {new Date(e.createdAt).toLocaleDateString()}
+          {/* Settle up */}
+          {(group.settlements?.length ?? 0) > 0 && (
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-sm font-medium text-muted-foreground uppercase tracking-wider">
+                  Settle up
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {group.settlements!.map((s, i) => (
+                  <div key={i} className="flex justify-between items-center gap-3">
+                    <div className="min-w-0 break-words text-sm">
+                      <span className="font-medium">{nameOf(s.from)}</span>{' '}
+                      <span className="text-muted-foreground mx-1">→</span>{' '}
+                      <span className="font-medium">{nameOf(s.to)}</span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-3">
+                      <span className="whitespace-nowrap tabular-nums text-sm font-semibold">
+                        {formatMoney(s.amount)}
                       </span>
-                    </span>
-                    <span className="shrink-0 text-right">
-                      <span className="block whitespace-nowrap tabular-nums font-semibold text-sm">{e.amount && formatMoney(e.amount)}</span>
-                      <span className="flex items-center justify-end gap-1 text-xs text-muted-foreground">
-                        <ChevronDown className={cn('h-3 w-3 transition-transform', expanded && 'rotate-180')} aria-hidden="true" />
-                        splits
-                      </span>
-                    </span>
-                  </button>
-                  {/* Always in the page, so that `aria-controls` has a target. */}
-                  <div id={detailsId} hidden={!expanded} className="mx-4 py-3 border-t border-border space-y-1">
-                    {expanded && (
-                      <>
-                        {e.originalExpense && (
-                          <p className="text-xs text-muted-foreground">
-                            Original: {formatMoney(e.originalExpense)}
-                          </p>
-                        )}
-                        {Object.entries(e.splits ?? {})
-                          .sort(byName)
-                          .map(([id, amount]) => (
-                            <div key={id} className="flex justify-between gap-3 text-xs text-muted-foreground max-w-xs">
-                              <span className="min-w-0 truncate">{nameOf(id)}</span>
-                              <span className="shrink-0 whitespace-nowrap tabular-nums">{formatMoney(amount)}</span>
-                            </div>
-                          ))}
-                        {e.createdBy === userId && (
-                          <div className="pt-2">
-                            <Button size="sm" variant="destructive" onClick={() => setExpenseToCancel(e)}>
-                              Cancel expense
-                            </Button>
-                          </div>
-                        )}
-                      </>
-                    )}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => { setSettlementPrefill(s); setShowSettlement(true) }}
+                      >
+                        Pay
+                      </Button>
+                    </div>
                   </div>
-                </>
-              )}
-
-              {e.type === 'settlement' && (
-                <CardContent className="flex justify-between items-center gap-4 py-3 px-4">
-                  <div className="min-w-0 break-words">
-                    <p className="font-medium text-sm">Settlement</p>
-                    <p className="text-xs text-muted-foreground">
-                      {nameOf(e.from!)} → {nameOf(e.to!)} · {new Date(e.createdAt).toLocaleDateString()}
-                    </p>
-                  </div>
-                  <p className="shrink-0 whitespace-nowrap tabular-nums font-semibold text-sm">{e.amount && formatMoney(e.amount)}</p>
-                </CardContent>
-              )}
+                ))}
+              </CardContent>
             </Card>
-          )
-        })}
+          )}
+
+          <div className="hidden xl:block">{deleteGroupSection}</div>
+        </div>
+
+        {/* Right column */}
+        <div className="space-y-6">
+          {/* History */}
+          <div className="space-y-2">
+            <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider">History</h2>
+
+            {events.length === 0 && (
+              <p className="text-sm text-muted-foreground py-4 text-center">No transactions yet.</p>
+            )}
+
+            {events.map(e => {
+              const expanded = expandedId === e.id
+              const detailsId = `expense-${e.id}-details`
+              return (
+                <Card key={e.id}>
+                  {e.type === 'expense' && (
+                    <>
+                      <button
+                        type="button"
+                        aria-expanded={expanded}
+                        aria-controls={detailsId}
+                        onClick={() => setExpandedId(expanded ? null : e.id)}
+                        className="flex w-full justify-between items-start gap-4 rounded-lg px-4 py-3 text-left ring-offset-background transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      >
+                        <span className="min-w-0 break-words">
+                          <span className="block font-medium text-sm">{e.description}</span>
+                          <span className="block text-xs text-muted-foreground">
+                            Paid by {nameOf(e.paidBy!)} · {new Date(e.createdAt).toLocaleDateString()}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-right">
+                          <span className="block whitespace-nowrap tabular-nums font-semibold text-sm">{e.amount && formatMoney(e.amount)}</span>
+                          <span className="flex items-center justify-end gap-1 text-xs text-muted-foreground">
+                            <ChevronDown className={cn('h-3 w-3 transition-transform', expanded && 'rotate-180')} aria-hidden="true" />
+                            splits
+                          </span>
+                        </span>
+                      </button>
+                      {/* Always in the page, so that `aria-controls` has a target. */}
+                      <div id={detailsId} hidden={!expanded} className="mx-4 py-3 border-t border-border space-y-1">
+                        {expanded && (
+                          <>
+                            {e.originalExpense && (
+                              <p className="text-xs text-muted-foreground">
+                                Original: {formatMoney(e.originalExpense)}
+                              </p>
+                            )}
+                            {Object.entries(e.splits ?? {})
+                              .sort(byName)
+                              .map(([id, amount]) => (
+                                <div key={id} className="flex justify-between gap-3 text-xs text-muted-foreground max-w-xs">
+                                  <span className="min-w-0 truncate">{nameOf(id)}</span>
+                                  <span className="shrink-0 whitespace-nowrap tabular-nums">{formatMoney(amount)}</span>
+                                </div>
+                              ))}
+                            {e.createdBy === userId && (
+                              <div className="pt-2">
+                                <Button size="sm" variant="destructive" onClick={() => setExpenseToCancel(e)}>
+                                  Cancel expense
+                                </Button>
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </>
+                  )}
+
+                  {e.type === 'settlement' && (
+                    <CardContent className="flex justify-between items-center gap-4 py-3 px-4">
+                      <div className="min-w-0 break-words">
+                        <p className="font-medium text-sm">Settlement</p>
+                        <p className="text-xs text-muted-foreground">
+                          {nameOf(e.from!)} → {nameOf(e.to!)} · {new Date(e.createdAt).toLocaleDateString()}
+                        </p>
+                      </div>
+                      <p className="shrink-0 whitespace-nowrap tabular-nums font-semibold text-sm">{e.amount && formatMoney(e.amount)}</p>
+                    </CardContent>
+                  )}
+                </Card>
+              )
+            })}
+          </div>
+
+          {/* Pagination */}
+          {(hasPrevPage || hasNextPage) && (
+            <div className="flex items-center gap-2">
+              <div className="flex-1">
+                {hasPrevPage && (
+                  <Button variant="outline" size="sm" onClick={() => loadEvents(offset - LIMIT)}>← Prev</Button>
+                )}
+              </div>
+              <span className="text-sm text-muted-foreground tabular-nums">
+                {offset + 1}–{Math.min(offset + LIMIT, total)} of {total}
+              </span>
+              <div className="flex flex-1 justify-end">
+                {hasNextPage && (
+                  <Button variant="outline" size="sm" onClick={() => loadEvents(offset + LIMIT)}>Next →</Button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Pagination */}
-      {(hasPrevPage || hasNextPage) && (
-        <div className="flex items-center gap-2">
-          <div className="flex-1">
-            {hasPrevPage && (
-              <Button variant="outline" size="sm" onClick={() => loadEvents(offset - LIMIT)}>← Prev</Button>
-            )}
-          </div>
-          <span className="text-sm text-muted-foreground tabular-nums">
-            {offset + 1}–{Math.min(offset + LIMIT, total)} of {total}
-          </span>
-          <div className="flex flex-1 justify-end">
-            {hasNextPage && (
-              <Button variant="outline" size="sm" onClick={() => loadEvents(offset + LIMIT)}>Next →</Button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Delete group */}
-      <section className="space-y-2 border-t border-border pt-6">
-        <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider">Delete group</h2>
-        <p className="text-sm text-muted-foreground">
-          {hasOutstandingBalances
-            ? 'Settle all balances before you delete this group.'
-            : 'This removes the group and its history for all members.'}
-        </p>
-        <Button variant="destructive" disabled={hasOutstandingBalances} onClick={() => setConfirmDeleteGroup(true)}>
-          Delete group
-        </Button>
-      </section>
+      <div className="xl:hidden">{deleteGroupSection}</div>
 
       {confirmDeleteGroup && (
         <ConfirmDialog
