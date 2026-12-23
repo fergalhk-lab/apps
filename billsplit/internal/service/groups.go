@@ -17,6 +17,7 @@ import (
 var ErrUnknownMembers = errors.New("one or more members not found")
 var ErrDuplicateMembers = errors.New("duplicate members")
 var ErrOutstandingBalances = errors.New("group has outstanding balances")
+var ErrInvalidCurrency = errors.New("invalid currency code")
 
 type GroupSummary struct {
 	ID         string      `json:"id"`
@@ -44,6 +45,10 @@ func NewGroupService(s store.Store, logger *zap.Logger) *GroupService {
 }
 
 func (gs *GroupService) CreateGroup(ctx context.Context, creatorUsername, name, currency string, otherMembers []string) (string, error) {
+	if money.New(0, currency).Validate() != nil {
+		return "", fmt.Errorf("%w %q", ErrInvalidCurrency, currency)
+	}
+
 	allMembers := append([]string{creatorUsername}, otherMembers...)
 
 	if err := validateNoDuplicates(allMembers); err != nil {
@@ -125,7 +130,7 @@ func (gs *GroupService) ListGroups(ctx context.Context, username string) ([]Grou
 	for _, id := range groupIDs {
 		g, err := gs.readGroup(ctx, id)
 		if err != nil {
-			gs.logger.Warn("group not found, skipping", zap.String("group_id", id))
+			gs.logger.Warn("cannot read group, skipping", zap.String("group_id", id), zap.Error(err))
 			continue
 		}
 		balances, err := domain.ComputeBalances(g)

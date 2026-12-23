@@ -40,6 +40,19 @@ func TestCreateGroup(t *testing.T) {
 	require.NotEmpty(t, id, "expected non-empty group ID")
 }
 
+func TestCreateGroup_InvalidCurrency(t *testing.T) {
+	auth, invites, groups := setupGroupTest(t)
+	ctx := context.Background()
+
+	code, _ := invites.GenerateInvite(ctx, false)
+	_, _ = auth.RegisterWithGoogle(ctx, "alice", "alice", code)
+
+	for _, currency := range []string{"eur", ""} {
+		_, err := groups.CreateGroup(ctx, "alice", "Trip", currency, []string{})
+		assert.ErrorIs(t, err, service.ErrInvalidCurrency, "currency %q", currency)
+	}
+}
+
 func TestCreateGroup_UnknownMember(t *testing.T) {
 	auth, invites, groups := setupGroupTest(t)
 	ctx := context.Background()
@@ -162,7 +175,7 @@ func TestListGroups_WarnsOnMissingGroup(t *testing.T) {
 
 	require.Equal(t, 1, logs.Len(), "expected exactly 1 warn log for the skipped group")
 	entry := logs.All()[0]
-	require.Equal(t, "group not found, skipping", entry.Message)
+	require.Equal(t, "cannot read group, skipping", entry.Message)
 	require.Equal(t, "nonexistent-id", entry.ContextMap()["group_id"],
 		"log should identify the missing group by ID")
 }

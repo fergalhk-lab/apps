@@ -21,6 +21,10 @@ func TestValidate(t *testing.T) {
 	for _, c := range []string{"", "gbp", "GB", "GBPX", "G1P"} {
 		require.Error(t, money.New(1, c).Validate(), c)
 	}
+	require.NoError(t, money.New(1<<53, "GBP").Validate())
+	require.NoError(t, money.New(-(1<<53), "GBP").Validate())
+	require.ErrorContains(t, money.New(1<<53+1, "GBP").Validate(), "amount out of range")
+	require.ErrorContains(t, money.New(-(1<<53)-1, "GBP").Validate(), "amount out of range")
 }
 
 func TestAddSub(t *testing.T) {

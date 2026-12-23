@@ -11,7 +11,7 @@ A simple app to split expenses between groups of two or more people.
 
 ## Money migration (temporary)
 
-Stored amounts change from decimal numbers to integer minor units. `migrate-money` backs up the objects under `groups/` and converts them. It needs the same environment as the app (`S3_BUCKET`, `JWT_SECRET` and AWS credentials). The image contains it at `/usr/local/bin/migrate-money`.
+Stored amounts change from decimal numbers to integer minor units. `migrate-money` backs up the objects under `groups/` and converts them. It must run with the same environment as the app (`S3_BUCKET`, `JWT_SECRET`, AWS credentials and region) while the app is stopped. The image contains it at `/usr/local/bin/migrate-money`. To take a backup without converting anything, run `migrate-money --backup-only`.
 
 1. Stop the app, including anything else that writes to the bucket.
 2. Run `migrate-money --dry-run` and read the report. It lists each object that would change, each balance that would differ, and each object that would fail.

@@ -57,11 +57,14 @@ type floatEvent struct {
 }
 
 // convertGroup converts one stored object. legacy is false if no event has a
-// numeric amount or split.
+// numeric amount or split, and no expense or settlement lacks an amount.
 func convertGroup(raw []byte) (out []byte, changes []balanceChange, legacy bool, err error) {
 	var old legacyGroup
 	if err := json.Unmarshal(raw, &old); err != nil {
 		return nil, nil, false, fmt.Errorf("decode group: %w", err)
+	}
+	if err := money.New(0, old.Currency).Validate(); err != nil {
+		return nil, nil, false, fmt.Errorf("group currency: %w", err)
 	}
 
 	var numeric, object bool
@@ -76,6 +79,10 @@ func convertGroup(raw []byte) (out []byte, changes []balanceChange, legacy bool,
 	}
 	for _, e := range old.Events {
 		mark(e.Amount)
+		// The old format omitted a zero amount; the new one always writes it.
+		if len(e.Amount) == 0 && (e.Type == domain.EventTypeExpense || e.Type == domain.EventTypeSettlement) {
+			numeric = true
+		}
 		for _, split := range e.Splits {
 			mark(split)
 		}
@@ -328,6 +335,18 @@ func run(ctx context.Context, client *s3.Client, bucket string, opts options, no
 	return sum, errors.Join(failures...)
 }
 
+// checkReadable reports whether the new server can read a stored object.
+func checkReadable(data []byte) error {
+	var g domain.Group
+	if err := json.Unmarshal(data, &g); err != nil {
+		return fmt.Errorf("unreadable by the new version: %w", err)
+	}
+	if _, err := domain.ComputeBalances(g); err != nil {
+		return fmt.Errorf("unreadable by the new version: %w", err)
+	}
+	return nil
+}
+
 // migrateObject converts the object at key, writing it back unless dryRun.
 // legacy reports whether the object was in the old format.
 func migrateObject(ctx context.Context, st *localstore.S3Store, key string, dryRun bool, out io.Writer) (legacy bool, err error) {
@@ -336,8 +355,18 @@ func migrateObject(ctx context.Context, st *localstore.S3Store, key string, dryR
 		return false, err
 	}
 	converted, changes, legacy, err := convertGroup(raw)
-	if err != nil || !legacy {
+	if err != nil {
 		return false, err
+	}
+	final := raw
+	if legacy {
+		final = converted
+	}
+	if err := checkReadable(final); err != nil {
+		return false, err
+	}
+	if !legacy {
+		return false, nil
 	}
 
 	fmt.Fprintf(out, "%s: %d balance change(s)\n", key, len(changes))

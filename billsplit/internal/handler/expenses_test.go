@@ -269,3 +269,16 @@ func TestGetGroup_ReturnsMoneyBalances(t *testing.T) {
 	assert.Equal(t, map[string]money.Money{"alice": money.New(500, "EUR"), "bob": money.New(-500, "EUR")}, detail.Balances)
 	assert.Equal(t, []domain.Settlement{{From: "bob", To: "alice", Amount: money.New(500, "EUR")}}, detail.Settlements)
 }
+
+func TestCreateGroup_RejectsMalformedCurrency(t *testing.T) {
+	router, cookie, _ := eurTripRouter(t)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/groups", strings.NewReader(`{"name":"Trip","currency":"eur","members":[]}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(cookie)
+	rr := httptest.NewRecorder()
+	router.ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+	assert.Contains(t, rr.Body.String(), "invalid currency code")
+}

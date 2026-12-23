@@ -46,6 +46,10 @@ export default function AddSettlementModal({ group, onClose, onSaved, initialFro
       setError(`Enter an amount with at most ${exponent(group.currency)} decimal places`)
       return
     }
+    if (money.amount === 0) {
+      setError('Amount must be greater than 0')
+      return
+    }
     try {
       await api.addSettlement(group.id, { from, to, amount: money })
       onSaved()

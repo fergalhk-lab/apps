@@ -122,6 +122,31 @@ func TestConvertGroup_SettlementWithoutAmount(t *testing.T) {
 	assert.Equal(t, gbp(0), g.Events[1].Amount)
 }
 
+// With no numeric value anywhere, the missing amount is the only sign that the
+// object is in the old format.
+func TestConvertGroup_OnlySettlementWithoutAmount(t *testing.T) {
+	g, changes := convert(t, storedGroup("GBP", `{"id":"e1","type":"settlement","from":"bob","to":"alice"}`))
+
+	require.Len(t, g.Events, 1)
+	assert.Equal(t, gbp(0), g.Events[0].Amount)
+	_, err := domain.ComputeBalances(g)
+	assert.NoError(t, err)
+	assert.Empty(t, changes)
+}
+
+func TestConvertGroup_InvalidGroupCurrencyIsAnError(t *testing.T) {
+	cases := map[string][]byte{
+		"legacy": storedGroup("eur", legacyExpense("e1", "3", `{"bob":3}`, "")),
+		"converted": storedGroup("eur",
+			legacyExpense("e1", `{"amount":300,"currency":"eur"}`, `{"bob":{"amount":300,"currency":"eur"}}`, "")),
+		"no events": storedGroup("eur"),
+	}
+	for name, raw := range cases {
+		_, _, _, err := convertGroup(raw)
+		assert.ErrorContains(t, err, "invalid currency code", name)
+	}
+}
+
 func TestConvertGroup_NumericAndObjectSplitsIsAnError(t *testing.T) {
 	_, _, _, err := convertGroup(storedGroup("GBP",
 		`{"id":"e1","type":"expense","paidBy":"alice","splits":{"bob":0}}`,
@@ -343,4 +368,19 @@ func TestRun_MixedFormatObjectIsNotWritten(t *testing.T) {
 	assert.Equal(t, 1, sum.updated)
 	assertUnchanged(t, client, bucket, "groups/g2.json", mixedGroup())
 	assertUnchanged(t, client, bucket, testPrefix+"groups/g2.json", mixedGroup())
+}
+
+// A skipped object that the new server cannot read must be reported.
+func TestRun_UnreadableConvertedObjectFails(t *testing.T) {
+	wrongCurrency := storedGroup("GBP",
+		legacyExpense("e1", `{"amount":300,"currency":"EUR"}`, `{"bob":{"amount":300,"currency":"EUR"}}`, ""))
+	client, bucket := seedBucket(t, testG1, wrongCurrency)
+
+	sum, err := run(context.Background(), client, bucket, options{}, testNow, io.Discard)
+
+	require.ErrorContains(t, err, "groups/g2.json")
+	assert.ErrorIs(t, err, money.ErrCurrencyMismatch)
+	assert.Equal(t, 1, sum.updated)
+	assert.Equal(t, 0, sum.skipped)
+	assertUnchanged(t, client, bucket, "groups/g2.json", wrongCurrency)
 }

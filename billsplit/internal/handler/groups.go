@@ -33,6 +33,10 @@ func createGroupHandler(groups *service.GroupService, logger *zap.Logger) http.H
 				writeError(w, http.StatusBadRequest, err.Error())
 				return
 			}
+			if errors.Is(err, service.ErrInvalidCurrency) {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
 			logger.Error("create group failed", zap.Error(err))
 			writeError(w, http.StatusInternalServerError, "failed to create group")
 			return

@@ -112,6 +112,10 @@ export default function AddExpenseModal({ group, currentUsername, onClose, onSav
       setError(`Enter an amount with at most ${exponent(currency)} decimal places`)
       return
     }
+    if (total?.amount === 0) {
+      setError('Amount must be greater than 0')
+      return
+    }
     if (percentageMismatch) {
       setError(`Percentages sum to ${percentageSum.toFixed(2)}% but must equal 100%`)
       return
