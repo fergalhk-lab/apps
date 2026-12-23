@@ -71,7 +71,11 @@ func migrateGroup(g domain.Group, idMap map[string]string) (domain.Group, error)
 		if e.Splits != nil {
 			splits := make(map[string]float64, len(e.Splits))
 			for user, amount := range e.Splits {
-				splits[lookup(user)] = amount
+				id := lookup(user)
+				if _, ok := splits[id]; ok && err == nil {
+					err = fmt.Errorf("event %q: duplicate split key %q", e.ID, id)
+				}
+				splits[id] = amount
 			}
 			e.Splits = splits
 		}

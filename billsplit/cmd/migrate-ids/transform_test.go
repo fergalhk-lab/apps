@@ -81,3 +81,10 @@ func TestMigrateUsers_SetsIDsAndKeepsOtherFields(t *testing.T) {
 	assert.Equal(t, domain.User{ID: "id-a", Username: "alice", GroupIDs: []string{"g1"}, IsAdmin: true, GoogleSub: "s"}, got.Users[0])
 	assert.Equal(t, ud.Invites, got.Invites)
 }
+
+func TestMigrateGroup_CollidingSplitKeys(t *testing.T) {
+	g := sampleGroup()
+	g.Events[0].Splits = map[string]float64{"alice": 4, "id-a": 6}
+	_, err := migrateGroup(g, idMap)
+	require.ErrorContains(t, err, "duplicate split key")
+}
