@@ -59,10 +59,10 @@ function lookFor(status: ScanStatus, dragging: boolean): Look {
       return {
         container: 'border-destructive/50 bg-destructive/10',
         Icon: TriangleAlert,
-        iconClass: 'text-destructive',
+        iconClass: 'text-destructive dark:text-red-400',
         title: 'Could not read the image',
         body: status.message,
-        bodyClass: 'text-destructive',
+        bodyClass: 'text-destructive dark:text-red-400',
         action: 'Try a different image',
       }
   }
@@ -99,13 +99,16 @@ export default function ScanReceiptCard({ status, onFile, onUnsupported }: Props
     <>
       <button
         type="button"
-        disabled={reading}
-        onClick={() => inputRef.current?.click()}
+        aria-disabled={reading}
+        onClick={() => {
+          // Not `disabled`, which would move the keyboard focus off the card.
+          if (!reading) inputRef.current?.click()
+        }}
         onDragOver={handleDragOver}
         onDragLeave={() => setDragging(false)}
         onDrop={handleDrop}
         className={cn(
-          'flex w-full items-center gap-4 rounded-lg border-2 p-4 text-left ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 [&>*]:pointer-events-none',
+          'flex w-full items-center gap-4 rounded-lg border-2 p-4 text-left ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 aria-disabled:cursor-default [&>*]:pointer-events-none',
           container,
         )}
       >
