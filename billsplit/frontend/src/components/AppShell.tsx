@@ -1,24 +1,34 @@
 // frontend/src/components/AppShell.tsx
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Outlet, useMatch, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api, getIdentity, type Group, type Me } from '@/api'
 import { disableGoogleAutoSelect } from '@/lib/googleIdentity'
 import { canInvite } from '@/lib/permissions'
-import Sidebar from '@/components/Sidebar'
+import Sidebar, { type NavProps } from '@/components/Sidebar'
+import NavDrawer from '@/components/NavDrawer'
 import CreateGroupDialog from '@/components/CreateGroupDialog'
 import ManageUsersDialog from '@/components/ManageUsersDialog'
 
 export type ShellContext = {
-  reloadGroups: () => void
+  /** Settles when the group load completes or fails. */
+  reloadGroups: () => Promise<void>
   userId: string
   favouriteGroupId: string
   preferencesLoaded: boolean
+  groups: Group[]
+  /** True after the first group load completes or fails. */
+  groupsLoaded: boolean
+  /** True if the most recent group load failed. */
+  groupsLoadFailed: boolean
+  openCreateGroup: () => void
 }
 
 export default function AppShell() {
   const [groups, setGroups] = useState<Group[]>([])
   const [me, setMe] = useState<Me | null>(null)
+  const [groupsLoaded, setGroupsLoaded] = useState(false)
+  const [groupsLoadFailed, setGroupsLoadFailed] = useState(false)
   const [favouriteGroupId, setFavouriteGroupId] = useState('')
   const [preferencesLoaded, setPreferencesLoaded] = useState(false)
   const [showCreateGroup, setShowCreateGroup] = useState(false)
@@ -31,15 +41,27 @@ export default function AppShell() {
   const navigate = useNavigate()
   const match = useMatch('/groups/:groupId')
   const activeGroupId = match?.params.groupId ?? null
+  const activeGroup = groups.find(g => g.id === activeGroupId)
 
   const { userId, username } = getIdentity()
 
+  // A response can arrive after the response to a newer request.
+  const latestGroupsRequest = useRef(0)
+
   async function loadGroups() {
+    const request = ++latestGroupsRequest.current
+    const isOutdated = () => request !== latestGroupsRequest.current
     try {
       const list = await api.getGroups()
+      if (isOutdated()) return
       setGroups(list ?? [])
+      setGroupsLoadFailed(false)
     } catch (err) {
+      if (isOutdated()) return
+      setGroupsLoadFailed(true)
       toast.error(err instanceof Error ? err.message : 'Failed to load groups')
+    } finally {
+      setGroupsLoaded(true)
     }
   }
 
@@ -57,8 +79,9 @@ export default function AppShell() {
 
   // The server clears the favourite on delete and leave, so reload it with the groups.
   function reloadGroups() {
-    loadGroups()
+    const groupsLoad = loadGroups()
     loadMe()
+    return groupsLoad
   }
 
   useEffect(() => {
@@ -101,17 +124,37 @@ export default function AppShell() {
       .catch(() => toast.error('Failed to copy'))
   }
 
+  function openCreateGroup() {
+    setShowCreateGroup(true)
+  }
+
+  const navProps: NavProps = {
+    groups,
+    activeGroupId,
+    favouriteGroupId,
+    onToggleFavourite: handleToggleFavourite,
+    username,
+    canInvite: canInvite(me),
+    canManageUsers: me?.isAdmin ?? false,
+    onManageUsers: () => setShowManageUsers(true),
+    onNewGroup: openCreateGroup,
+    onLogout: handleLogout,
+    showInvitePanel,
+    onToggleInvitePanel: () => { setShowInvitePanel(v => !v); setInviteCode('') },
+    inviteCode,
+    onGenerateInvite: handleGenerateInvite,
+    onCopyInvite: handleCopyInvite,
+  }
+
   return (
-    <div className="flex h-screen bg-background text-foreground">
+    <div className="flex flex-col md:flex-row h-dvh bg-background text-foreground">
+      <header className="md:hidden flex flex-shrink-0 items-center gap-2 border-b border-border h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] pl-[calc(0.5rem+env(safe-area-inset-left))] pr-[calc(1rem+env(safe-area-inset-right))]">
+        <NavDrawer {...navProps} />
+        <span className="min-w-0 truncate font-bold text-lg">{activeGroup?.name ?? 'BillSplit'}</span>
+      </header>
+
       <Sidebar
-        groups={groups}
-        activeGroupId={activeGroupId}
-        favouriteGroupId={favouriteGroupId}
-        onToggleFavourite={handleToggleFavourite}
-        username={username}
-        canInvite={canInvite(me)}
-        canManageUsers={me?.isAdmin ?? false}
-        onManageUsers={() => setShowManageUsers(true)}
+        {...navProps}
         collapsed={collapsed}
         onToggle={() => setCollapsed(v => {
           const next = !v
@@ -119,18 +162,21 @@ export default function AppShell() {
           if (next) { setShowInvitePanel(false); setInviteCode('') }
           return next
         })}
-        onNewGroup={() => setShowCreateGroup(true)}
-        onLogout={handleLogout}
-        showInvitePanel={showInvitePanel}
-        onToggleInvitePanel={() => { setShowInvitePanel(v => !v); setInviteCode('') }}
-        inviteCode={inviteCode}
-        onGenerateInvite={handleGenerateInvite}
-        onCopyInvite={handleCopyInvite}
       />
 
-      <main className="flex-1 overflow-y-auto">
+      {/* The top bar covers the top inset below md, and the sidebar covers the left inset from md. */}
+      <main className="flex-1 min-w-0 overflow-y-auto pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] md:pt-[env(safe-area-inset-top)] md:pl-0">
         <Outlet
-          context={{ reloadGroups, userId, favouriteGroupId, preferencesLoaded } satisfies ShellContext}
+          context={{
+            reloadGroups,
+            userId,
+            favouriteGroupId,
+            preferencesLoaded,
+            groups,
+            groupsLoaded,
+            groupsLoadFailed,
+            openCreateGroup,
+          } satisfies ShellContext}
         />
       </main>
 

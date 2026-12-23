@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import { useNavigate, useLocation, Navigate, Link } from 'react-router-dom'
 import { api } from '@/api'
+import { authPage } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -11,6 +12,7 @@ export default function Register() {
   const [username, setUsername] = useState('')
   const [inviteCode, setInviteCode] = useState('')
   const [error, setError] = useState('')
+  const [pending, setPending] = useState(false)
   const navigate = useNavigate()
   const location = useLocation()
   const credential: string | undefined = location.state?.credential
@@ -19,17 +21,21 @@ export default function Register() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    if (pending) return
     setError('')
+    setPending(true)
     try {
       await api.register(credential!, username, inviteCode)
       navigate('/')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Registration failed')
+    } finally {
+      setPending(false)
     }
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background px-4">
+    <div className={authPage}>
       <Card className="w-full max-w-sm">
         <CardHeader>
           <CardTitle className="text-2xl">BillSplit</CardTitle>
@@ -42,6 +48,8 @@ export default function Register() {
               <Input
                 id="username"
                 placeholder="Username"
+                autoCapitalize="off"
+                autoComplete="username"
                 value={username}
                 onChange={e => setUsername(e.target.value)}
                 required
@@ -52,13 +60,16 @@ export default function Register() {
               <Input
                 id="invite"
                 placeholder="Invite code"
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
                 value={inviteCode}
                 onChange={e => setInviteCode(e.target.value)}
                 required
               />
             </div>
-            {error && <p className="text-sm text-destructive">{error}</p>}
-            <Button type="submit" className="w-full">Create account</Button>
+            {error && <p role="alert" className="text-sm text-negative">{error}</p>}
+            <Button type="submit" className="w-full" pending={pending}>Create account</Button>
           </form>
           <p className="mt-4 text-sm text-center text-muted-foreground">
             Already have an account?{' '}

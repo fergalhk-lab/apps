@@ -17,6 +17,8 @@ const config = {
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",
+        positive: "hsl(var(--positive))",
+        negative: "hsl(var(--negative))",
         background: "hsl(var(--background))",
         foreground: "hsl(var(--foreground))",
         primary: {
@@ -69,7 +71,10 @@ const config = {
       },
     },
   },
-  plugins: [require("tailwindcss-animate")],
+  plugins: [
+    require("tailwindcss-animate"),
+    ({ addVariant }) => addVariant('coarse', '@media (pointer: coarse)'),
+  ],
 } satisfies Config
 
 export default config

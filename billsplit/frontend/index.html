@@ -3,8 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#ffffff" />
     <title>BillSplit</title>
+    <script>
+      // Sets the theme before the first paint. ThemeProvider takes over when React mounts.
+      (function () {
+        var theme = localStorage.getItem('billsplit_theme')
+        var dark = theme === 'dark' || (theme !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.classList.add(dark ? 'dark' : 'light')
+        document.querySelector('meta[name="theme-color"]').setAttribute('content', dark ? '#020817' : '#ffffff')
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>
