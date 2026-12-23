@@ -65,6 +65,7 @@ services:
       JWT_SECRET: local-dev-secret-change-me
       PORT: "8080"
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?set GOOGLE_CLIENT_ID}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       AWS_ACCESS_KEY_ID: localaccesskey
       AWS_SECRET_ACCESS_KEY: localsecretkey
     depends_on:

@@ -1,5 +1,5 @@
 // frontend/src/components/AddExpenseModal.tsx
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { api, type Group } from '@/api'
 import { allocate, exponent, formatAmount, parseMoney, type Money } from '@/lib/money'
 import { Button } from '@/components/ui/button'
@@ -18,6 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { applyInference, fileToJpegBase64, imageErrorMessage } from '@/lib/expenseImage'
 
 type SplitMode = 'equal' | 'shares' | 'fixed' | 'percentage'
 
@@ -85,6 +86,21 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
     () => Object.fromEntries(memberIds.map(id => [id, (100 / memberIds.length).toFixed(2)]))
   )
   const [error, setError] = useState('')
+  const [inferring, setInferring] = useState(false)
+  const [imageError, setImageError] = useState('')
+  const fileInput = useRef<HTMLInputElement>(null)
+  const mounted = useRef(true)
+  // The user can change the currency while an image is read.
+  const currencyRef = useRef(currency)
+
+  useEffect(() => {
+    currencyRef.current = currency
+  }, [currency])
+
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
 
   useEffect(() => {
     api.getCurrencies()
@@ -103,6 +119,46 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
     ? memberIds.reduce((acc, id) => acc + (parseFloat(percentages[id]) || 0), 0)
     : 100
   const percentageMismatch = splitMode === 'percentage' && amount && Math.abs(percentageSum - 100) > 0.01
+
+  async function inferFromImage(file: File) {
+    setInferring(true)
+    try {
+      let image: string
+      try {
+        image = await fileToJpegBase64(file)
+      } catch {
+        if (mounted.current) setImageError('This file is not a supported image.')
+        return
+      }
+      if (!mounted.current) return
+
+      const result = await api.inferExpenseImage(image)
+      if (!mounted.current) return
+      if (result.userError) {
+        setImageError(result.userError)
+        return
+      }
+      const patch = applyInference(
+        result,
+        currencies.length > 0 ? currencies : [group.currency],
+        currencyRef.current,
+      )
+      if (patch.amount !== undefined) setAmount(patch.amount)
+      if (patch.currency !== undefined) setCurrency(patch.currency)
+      if (patch.description !== undefined) setDescription(patch.description)
+    } catch (err) {
+      if (mounted.current) setImageError(imageErrorMessage(err))
+    } finally {
+      if (mounted.current) setInferring(false)
+    }
+  }
+
+  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    // Cleared so that selecting the same file again fires another change event.
+    e.target.value = ''
+    if (file) void inferFromImage(file)
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -141,6 +197,23 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
           <DialogTitle>Add expense</DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={inferring}
+              onClick={() => fileInput.current?.click()}
+            >
+              {inferring ? 'Reading image…' : 'Upload image'}
+            </Button>
+            <input
+              ref={fileInput}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={handleFileChange}
+            />
+          </div>
           <div className="space-y-2">
             <Label>Description</Label>
             <Input
@@ -270,6 +343,18 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
             <Button type="submit">Add</Button>
           </div>
         </form>
+
+        <Dialog open={imageError !== ''} onOpenChange={open => !open && setImageError('')}>
+          <DialogContent className="sm:max-w-sm">
+            <DialogHeader>
+              <DialogTitle>Could not read image</DialogTitle>
+            </DialogHeader>
+            <p className="text-sm">{imageError}</p>
+            <div className="flex justify-end">
+              <Button type="button" onClick={() => setImageError('')}>OK</Button>
+            </div>
+          </DialogContent>
+        </Dialog>
       </DialogContent>
     </Dialog>
   )

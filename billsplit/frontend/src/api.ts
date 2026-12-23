@@ -97,6 +97,13 @@ export type CurrenciesResponse = {
   updatedAt: string
 }
 
+export type ExpenseImageInference = {
+  amount?: string
+  currency?: string
+  title?: string
+  userError?: string
+}
+
 export type GoogleLoginResult =
   | { kind: 'signedIn'; userId: string; username: string; isAdmin: boolean }
   | { kind: 'notRegistered' }
@@ -176,4 +183,7 @@ export const api = {
   getConfig: () => request<UserConfig>('GET', '/config'),
 
   setConfig: (cfg: UserConfig) => request<UserConfig>('PUT', '/config', cfg),
+
+  inferExpenseImage: (image: string) =>
+    request<ExpenseImageInference>('POST', '/inference/expense-image', { image }),
 }

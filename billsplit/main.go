@@ -19,6 +19,7 @@ import (
 	"github.com/fergalhk-lab/apps/billsplit/internal/fxrates"
 	"github.com/fergalhk-lab/apps/billsplit/internal/googleauth"
 	"github.com/fergalhk-lab/apps/billsplit/internal/handler"
+	"github.com/fergalhk-lab/apps/billsplit/internal/inference"
 	"github.com/fergalhk-lab/apps/billsplit/internal/middleware"
 	"github.com/fergalhk-lab/apps/billsplit/internal/service"
 	localstore "github.com/fergalhk-lab/apps/billsplit/internal/store"
@@ -64,6 +65,11 @@ func main() {
 		Invites:     service.NewInviteService(store, logger),
 		FXRates:     fxrates.NewCache(store, logger),
 		Config:      service.NewConfigService(store, logger),
+	}
+	if cfg.DeepSeekAPIKey != "" {
+		svc.Inference = inference.NewDeepSeek(cfg.DeepSeekAPIKey, cfg.DeepSeekBaseURL, cfg.DeepSeekModel, nil)
+	} else {
+		logger.Info("DEEPSEEK_API_KEY is not set; expense image inference is disabled")
 	}
 
 	apiRouter := handler.NewRouter(svc, logger, cfg.SecureCookie, cfg.GoogleClientID)
