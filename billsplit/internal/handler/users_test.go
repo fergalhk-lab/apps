@@ -226,3 +226,120 @@ func TestListUsers_IncludesPermissions(t *testing.T) {
 	}
 	assert.Equal(t, map[string]any{"invite": true}, permissions["bob"])
 }
+
+func adminPath(id string) string {
+	return "/api/users/" + id + "/admin"
+}
+
+// setAdmin sets a user's admin role and requires that it succeeds.
+func setAdmin(t *testing.T, router http.Handler, admin *http.Cookie, userID string, isAdmin bool) {
+	t.Helper()
+	body, err := json.Marshal(map[string]bool{"isAdmin": isAdmin})
+	require.NoError(t, err)
+	rr := serve(router, http.MethodPut, adminPath(userID), string(body), admin)
+	require.Equal(t, http.StatusOK, rr.Code, "set admin: %s", rr.Body.String())
+	require.JSONEq(t, string(body), rr.Body.String())
+}
+
+func TestSetAdmin_GrantAndRemove(t *testing.T) {
+	router := newPermissionsTestRouter(t)
+	admin, _ := loginAs(t, router, "admin")
+	bob, bobID := loginAs(t, router, "bob")
+	_, carolID := loginAs(t, router, "carol")
+
+	setAdmin(t, router, admin, bobID, true)
+	setInvitePermission(t, router, bob, carolID, true)
+	setAdmin(t, router, admin, bobID, false)
+}
+
+func TestSetAdmin_NonAdminGets403(t *testing.T) {
+	router := newPermissionsTestRouter(t)
+	bob, _ := loginAs(t, router, "bob")
+	_, carolID := loginAs(t, router, "carol")
+
+	rr := serve(router, http.MethodPut, adminPath(carolID), `{"isAdmin":true}`, bob)
+	assert.Equal(t, http.StatusForbidden, rr.Code)
+}
+
+func TestSetAdmin_SelfChangeGets409(t *testing.T) {
+	router := newPermissionsTestRouter(t)
+	admin, adminID := loginAs(t, router, "admin")
+
+	rr := serve(router, http.MethodPut, adminPath(adminID), `{"isAdmin":false}`, admin)
+	assert.Equal(t, http.StatusConflict, rr.Code)
+	assert.JSONEq(t, `{"error":"cannot change your own admin role"}`, rr.Body.String())
+
+	rr = serve(router, http.MethodGet, "/api/me", "", admin)
+	require.Equal(t, http.StatusOK, rr.Code)
+	var me struct {
+		IsAdmin bool `json:"isAdmin"`
+	}
+	require.NoError(t, json.NewDecoder(rr.Body).Decode(&me))
+	assert.True(t, me.IsAdmin)
+}
+
+func TestSetAdmin_UnknownUserGets404(t *testing.T) {
+	router := newPermissionsTestRouter(t)
+	admin, _ := loginAs(t, router, "admin")
+
+	rr := serve(router, http.MethodPut, adminPath("no-such-id"), `{"isAdmin":true}`, admin)
+	assert.Equal(t, http.StatusNotFound, rr.Code)
+	assert.JSONEq(t, `{"error":"user not found"}`, rr.Body.String())
+}
+
+func TestSetAdmin_InvalidBodyGets400(t *testing.T) {
+	router := newPermissionsTestRouter(t)
+	admin, _ := loginAs(t, router, "admin")
+	_, bobID := loginAs(t, router, "bob")
+
+	rr := serve(router, http.MethodPut, adminPath(bobID), `not json`, admin)
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+	assert.JSONEq(t, `{"error":"invalid request body"}`, rr.Body.String())
+}
+
+func TestSetAdmin_MissingFieldGets400(t *testing.T) {
+	router := newPermissionsTestRouter(t)
+	admin, _ := loginAs(t, router, "admin")
+	_, bobID := loginAs(t, router, "bob")
+	setAdmin(t, router, admin, bobID, true)
+
+	rr := serve(router, http.MethodPut, adminPath(bobID), `{}`, admin)
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+	assert.JSONEq(t, `{"error":"isAdmin is required"}`, rr.Body.String())
+
+	rr = serve(router, http.MethodGet, "/api/users", "", admin)
+	require.Equal(t, http.StatusOK, rr.Code)
+	var resp struct {
+		Users []map[string]any `json:"users"`
+	}
+	require.NoError(t, json.NewDecoder(rr.Body).Decode(&resp))
+	isAdmin := make(map[any]any, len(resp.Users))
+	for _, u := range resp.Users {
+		isAdmin[u["username"]] = u["isAdmin"]
+	}
+	assert.Equal(t, true, isAdmin["bob"])
+}
+
+func TestSetAdmin_RemovalAppliesToExistingSession(t *testing.T) {
+	router := newPermissionsTestRouter(t)
+	admin, _ := loginAs(t, router, "admin")
+	_, bobID := loginAs(t, router, "bob")
+	_, carolID := loginAs(t, router, "carol")
+	setAdmin(t, router, admin, bobID, true)
+	bob, _ := loginAs(t, router, "bob")
+
+	setAdmin(t, router, admin, bobID, false)
+
+	rr := serve(router, http.MethodPut, "/api/users/"+carolID+"/permissions", `{"invite":true}`, bob)
+	assert.Equal(t, http.StatusForbidden, rr.Code)
+	rr = serve(router, http.MethodPut, adminPath(carolID), `{"isAdmin":true}`, bob)
+	assert.Equal(t, http.StatusForbidden, rr.Code)
+}
+
+func TestSetAdmin_RequiresAuth(t *testing.T) {
+	router := newPermissionsTestRouter(t)
+	_, bobID := loginAs(t, router, "bob")
+
+	rr := serve(router, http.MethodPut, adminPath(bobID), `{"isAdmin":true}`, nil)
+	assert.Equal(t, http.StatusUnauthorized, rr.Code)
+}
