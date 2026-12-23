@@ -68,3 +68,7 @@ not in the fixture or the threshold.
 - Ambiguous `$` (expect amount, no currency)
 - Non-GBP currency with a clear code
 - Image that is not an expense (expect `userError`)
+
+## Current fixtures
+
+The 14 fixtures in `testdata/` are synthetic images that a script drew. They contain no personal data. They are simpler than real photos and real screenshots, so they give a baseline only. Add real images for the cases above to measure the prompt on realistic input.
