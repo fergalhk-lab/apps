@@ -131,7 +131,7 @@ func TestAuthZManageUsers_CorruptData(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestAuthZManageFX(t *testing.T) {
+func TestAuthZManageFXAndGroups(t *testing.T) {
 	st := newTestStore(t)
 	logger := zaptest.NewLogger(t)
 	auth := service.NewAuthService(st, testutil.NewFakeGoogleVerifier(), "secret", testAuthExpiry, logger)
@@ -148,21 +148,29 @@ func TestAuthZManageFX(t *testing.T) {
 	_, err = users.SetPermissions(ctx, ids["bob"], domain.Permissions{Invite: true})
 	require.NoError(t, err)
 
-	for _, tc := range []struct {
-		name   string
-		userID string
-		want   bool
+	for _, check := range []struct {
+		name string
+		fn   func(context.Context, string) (bool, error)
 	}{
-		{"admin", alice.Claims.UserID, true},
-		{"user with the invite permission", ids["bob"], false},
-		{"user without permissions", ids["carol"], false},
-		{"unknown user", "no-such-id", false},
+		{"ManageFX", authz.ManageFX},
+		{"ManageGroups", authz.ManageGroups},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := authz.ManageFX(ctx, tc.userID)
-			require.NoError(t, err)
-			assert.Equal(t, tc.want, got)
-		})
+		for _, tc := range []struct {
+			name   string
+			userID string
+			want   bool
+		}{
+			{"admin", alice.Claims.UserID, true},
+			{"user with the invite permission", ids["bob"], false},
+			{"user without permissions", ids["carol"], false},
+			{"unknown user", "no-such-id", false},
+		} {
+			t.Run(check.name+"/"+tc.name, func(t *testing.T) {
+				got, err := check.fn(ctx, tc.userID)
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, got)
+			})
+		}
 	}
 }
 
@@ -172,41 +180,6 @@ func TestAuthZManageFX_EmptyStore(t *testing.T) {
 	got, err := authz.ManageFX(context.Background(), "x")
 	require.NoError(t, err)
 	assert.False(t, got)
-}
-
-func TestAuthZManageGroups(t *testing.T) {
-	st := newTestStore(t)
-	logger := zaptest.NewLogger(t)
-	auth := service.NewAuthService(st, testutil.NewFakeGoogleVerifier(), "secret", testAuthExpiry, logger)
-	invites := service.NewInviteService(st, logger)
-	users := service.NewUserService(st, logger)
-	authz := service.NewAuthZService(st)
-	ctx := context.Background()
-
-	code, err := invites.GenerateInvite(ctx, true)
-	require.NoError(t, err)
-	alice, err := auth.RegisterWithGoogle(ctx, "alice", "alice", code)
-	require.NoError(t, err)
-	ids := registerUsers(t, auth, invites, "bob", "carol")
-	_, err = users.SetPermissions(ctx, ids["bob"], domain.Permissions{Invite: true})
-	require.NoError(t, err)
-
-	for _, tc := range []struct {
-		name   string
-		userID string
-		want   bool
-	}{
-		{"admin", alice.Claims.UserID, true},
-		{"user with the invite permission", ids["bob"], false},
-		{"user without permissions", ids["carol"], false},
-		{"unknown user", "no-such-id", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := authz.ManageGroups(ctx, tc.userID)
-			require.NoError(t, err)
-			assert.Equal(t, tc.want, got)
-		})
-	}
 }
 
 func TestAuthZAccessGroup(t *testing.T) {
