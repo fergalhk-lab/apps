@@ -134,7 +134,7 @@ func TestRegisterWithGoogle_AssignsUUIDUserID(t *testing.T) {
 func TestVerifyToken_RejectsTokenWithoutSub(t *testing.T) {
 	auth, _ := newAuthAndInviteServices(t)
 	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"username": "alice", "isAdmin": false, "exp": time.Now().Add(time.Hour).Unix(),
+		"username": "alice", "exp": time.Now().Add(time.Hour).Unix(),
 	})
 	signed, err := tok.SignedString([]byte(testJWTSecret))
 	require.NoError(t, err)
@@ -158,13 +158,28 @@ func newInvite(t *testing.T, invites *service.InviteService, admin bool) string 
 	return code
 }
 
+// storedUser returns the user with the given ID as ListUsers reports it.
+func storedUser(t *testing.T, auth *service.AuthService, userID string) domain.UserSummary {
+	t.Helper()
+	users, err := auth.ListUsers(context.Background())
+	require.NoError(t, err)
+	for _, u := range users {
+		if u.ID == userID {
+			return u
+		}
+	}
+	require.FailNow(t, "user not in ListUsers", "id %s", userID)
+	return domain.UserSummary{}
+}
+
 func TestRegisterWithGoogle_CreatesUserAndSignsIn(t *testing.T) {
 	auth, invites, _, _ := newGoogleAuth(t)
 	ctx := context.Background()
 	sess, err := auth.RegisterWithGoogle(ctx, "alice", "alice", newInvite(t, invites, false))
 	require.NoError(t, err)
-	assert.Equal(t, service.Claims{UserID: sess.Claims.UserID, Username: "alice", IsAdmin: false}, sess.Claims)
+	assert.Equal(t, "alice", sess.Claims.Username)
 	assert.NotEmpty(t, sess.Token)
+	assert.False(t, storedUser(t, auth, sess.Claims.UserID).IsAdmin)
 
 	sess, err = auth.LoginWithGoogle(ctx, "alice")
 	require.NoError(t, err)
@@ -175,7 +190,7 @@ func TestRegisterWithGoogle_AdminInvite(t *testing.T) {
 	auth, invites, _, _ := newGoogleAuth(t)
 	sess, err := auth.RegisterWithGoogle(context.Background(), "alice", "alice", newInvite(t, invites, true))
 	require.NoError(t, err)
-	assert.True(t, sess.Claims.IsAdmin)
+	assert.True(t, storedUser(t, auth, sess.Claims.UserID).IsAdmin)
 }
 
 func TestRegisterWithGoogle_InvalidInvite(t *testing.T) {

@@ -14,17 +14,11 @@ type contextKey string
 
 const (
 	ctxUserID         contextKey = "userID"
-	ctxIsAdmin        contextKey = "isAdmin"
 	SessionCookieName            = "session"
 )
 
 func UserIDFromCtx(r *http.Request) string {
 	v, _ := r.Context().Value(ctxUserID).(string)
-	return v
-}
-
-func IsAdminFromCtx(r *http.Request) bool {
-	v, _ := r.Context().Value(ctxIsAdmin).(bool)
 	return v
 }
 
@@ -41,19 +35,8 @@ func RequireAuth(auth *service.AuthService, next http.Handler) http.Handler {
 			return
 		}
 		ctx := context.WithValue(r.Context(), ctxUserID, claims.UserID)
-		ctx = context.WithValue(ctx, ctxIsAdmin, claims.IsAdmin)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
-}
-
-func RequireAdmin(auth *service.AuthService, next http.Handler) http.Handler {
-	return RequireAuth(auth, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !IsAdminFromCtx(r) {
-			writeError(w, http.StatusForbidden, "admin access required")
-			return
-		}
-		next.ServeHTTP(w, r)
-	}))
 }
 
 // PermissionCheck reports whether the user can take an action.

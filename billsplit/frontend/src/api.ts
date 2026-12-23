@@ -115,7 +115,7 @@ export type ExpenseImageInference = {
 }
 
 export type GoogleLoginResult =
-  | { kind: 'signedIn'; userId: string; username: string; isAdmin: boolean }
+  | { kind: 'signedIn'; userId: string; username: string }
   | { kind: 'notRegistered' }
 
 export const api = {
@@ -133,21 +133,21 @@ export const api = {
       throw Object.assign(new Error(data.error || 'Request failed'), { status: res.status })
     }
     storeIdentity(data.id, data.username)
-    return { kind: 'signedIn', userId: data.id, username: data.username, isAdmin: data.isAdmin }
+    return { kind: 'signedIn', userId: data.id, username: data.username }
   },
 
   register: async (
     credential: string,
     username: string,
     inviteCode: string,
-  ): Promise<{ userId: string; username: string; isAdmin: boolean }> => {
-    const res = await request<{ id: string; username: string; isAdmin: boolean }>('POST', '/auth/register', {
+  ): Promise<{ userId: string; username: string }> => {
+    const res = await request<{ id: string; username: string }>('POST', '/auth/register', {
       credential,
       username,
       inviteCode,
     })
     storeIdentity(res.id, res.username)
-    return { userId: res.id, username: res.username, isAdmin: res.isAdmin }
+    return { userId: res.id, username: res.username }
   },
 
   logout: async (): Promise<void> => {

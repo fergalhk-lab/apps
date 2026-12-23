@@ -32,7 +32,6 @@ var (
 type Claims struct {
 	UserID   string
 	Username string
-	IsAdmin  bool
 }
 
 // Session is a freshly issued token together with the lifetime stamped into
@@ -101,8 +100,7 @@ func (a *AuthService) VerifyToken(tokenStr string) (Claims, error) {
 		return Claims{}, errors.New("invalid token claims")
 	}
 	username, _ := mc["username"].(string)
-	isAdmin, _ := mc["isAdmin"].(bool)
-	return Claims{UserID: userID, Username: username, IsAdmin: isAdmin}, nil
+	return Claims{UserID: userID, Username: username}, nil
 }
 
 // Store returns the underlying store for use by other services.
@@ -113,7 +111,6 @@ func (a *AuthService) issueToken(c Claims) (Session, error) {
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
 		"sub":      c.UserID,
 		"username": c.Username,
-		"isAdmin":  c.IsAdmin,
 		"exp":      time.Now().Add(a.expiry).Unix(),
 	})
 	signed, err := token.SignedString([]byte(a.jwtSecret))
@@ -164,7 +161,7 @@ func (a *AuthService) verify(ctx context.Context, idToken string) (GoogleIdentit
 }
 
 func userClaims(u domain.User) Claims {
-	return Claims{UserID: u.ID, Username: u.Username, IsAdmin: u.IsAdmin}
+	return Claims{UserID: u.ID, Username: u.Username}
 }
 
 // LoginWithGoogle signs in the user whose stored Google subject matches the token.

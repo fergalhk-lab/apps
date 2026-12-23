@@ -103,7 +103,6 @@ func requireSessionResponse(t *testing.T, rr *httptest.ResponseRecorder, usernam
 	_, err := uuid.Parse(id)
 	require.NoError(t, err)
 	assert.Equal(t, username, resp["username"])
-	assert.Equal(t, false, resp["isAdmin"])
 }
 
 func TestAuthConfigHandler_ReturnsClientID(t *testing.T) {

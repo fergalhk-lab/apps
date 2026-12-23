@@ -77,3 +77,56 @@ func TestAuthZInvite_CorruptData(t *testing.T) {
 	_, err := authz.Invite(ctx, "u1")
 	require.Error(t, err)
 }
+
+func TestAuthZManageUsers(t *testing.T) {
+	st := newTestStore(t)
+	logger := zaptest.NewLogger(t)
+	auth := service.NewAuthService(st, testutil.NewFakeGoogleVerifier(), "secret", testAuthExpiry, logger)
+	invites := service.NewInviteService(st, logger)
+	users := service.NewUserService(st, logger)
+	authz := service.NewAuthZService(st, logger)
+	ctx := context.Background()
+
+	code, err := invites.GenerateInvite(ctx, true)
+	require.NoError(t, err)
+	alice, err := auth.RegisterWithGoogle(ctx, "alice", "alice", code)
+	require.NoError(t, err)
+	ids := registerUsers(t, auth, invites, "bob", "carol")
+	_, err = users.SetPermissions(ctx, ids["bob"], domain.Permissions{Invite: true})
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name   string
+		userID string
+		want   bool
+	}{
+		{"admin", alice.Claims.UserID, true},
+		{"non-admin", ids["carol"], false},
+		{"non-admin with the invite permission", ids["bob"], false},
+		{"unknown user", "no-such-id", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := authz.ManageUsers(ctx, tc.userID)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestAuthZManageUsers_EmptyStore(t *testing.T) {
+	authz := service.NewAuthZService(newTestStore(t), zaptest.NewLogger(t))
+
+	got, err := authz.ManageUsers(context.Background(), "x")
+	require.NoError(t, err)
+	assert.False(t, got)
+}
+
+func TestAuthZManageUsers_CorruptData(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	require.NoError(t, st.ForceWriteObject(ctx, "users.json", []byte(`{`)))
+	authz := service.NewAuthZService(st, zaptest.NewLogger(t))
+
+	_, err := authz.ManageUsers(ctx, "u1")
+	require.Error(t, err)
+}
