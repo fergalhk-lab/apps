@@ -9,8 +9,8 @@ import AppShell from '@/components/AppShell'
 import GroupDetail from '@/pages/GroupDetail'
 
 function ProtectedRoute() {
-  const { username } = getIdentity()
-  return username ? <Outlet /> : <Navigate to="/login" replace />
+  const { userId } = getIdentity()
+  return userId ? <Outlet /> : <Navigate to="/login" replace />
 }
 
 export default function App() {

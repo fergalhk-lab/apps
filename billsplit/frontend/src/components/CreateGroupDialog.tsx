@@ -21,12 +21,12 @@ import {
 import { X } from 'lucide-react'
 
 interface Props {
-  currentUsername: string
+  currentUserId: string
   onClose: () => void
   onCreated: (groupId: string) => void
 }
 
-export default function CreateGroupDialog({ currentUsername, onClose, onCreated }: Props) {
+export default function CreateGroupDialog({ currentUserId, onClose, onCreated }: Props) {
   const [name, setName] = useState('')
   const [currency, setCurrency] = useState('GBP')
   const [currencies, setCurrencies] = useState<string[]>([])
@@ -36,9 +36,9 @@ export default function CreateGroupDialog({ currentUsername, onClose, onCreated 
 
   useEffect(() => {
     api.getUsers()
-      .then(res => setAvailableUsers((res.users ?? []).filter(u => u.id !== currentUsername)))
+      .then(res => setAvailableUsers((res.users ?? []).filter(u => u.id !== currentUserId)))
       .catch(err => setError(err instanceof Error ? err.message : 'Failed to load users'))
-  }, [currentUsername])
+  }, [currentUserId])
 
   useEffect(() => {
     api.getCurrencies()
@@ -118,7 +118,7 @@ export default function CreateGroupDialog({ currentUsername, onClose, onCreated 
               )}
               {selectedMembers.map(u => (
                 <Badge key={u.id} variant="secondary" className="flex items-center gap-1">
-                  {u.id}
+                  {u.username}
                   <button
                     type="button"
                     onClick={() => toggleMember(u)}
@@ -143,7 +143,7 @@ export default function CreateGroupDialog({ currentUsername, onClose, onCreated 
                     }`}
                   >
                     <span className="w-4 text-center">{selected ? '✓' : ''}</span>
-                    {u.id}
+                    {u.username}
                   </button>
                 )
               })}
