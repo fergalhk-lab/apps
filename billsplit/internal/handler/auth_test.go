@@ -14,6 +14,7 @@ import (
 	"github.com/fergalhk-lab/apps/billsplit/internal/handler"
 	"github.com/fergalhk-lab/apps/billsplit/internal/middleware"
 	"github.com/fergalhk-lab/apps/billsplit/internal/service"
+	"github.com/fergalhk-lab/apps/billsplit/internal/store"
 	"github.com/fergalhk-lab/apps/billsplit/internal/testutil"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -34,26 +35,29 @@ func newTestRouter(t *testing.T) http.Handler {
 
 func newTestRouterWithInvites(t *testing.T) (http.Handler, *service.InviteService) {
 	t.Helper()
-	st := testutil.NewTestStore(t)
-	auth := service.NewAuthService(st, testutil.NewFakeGoogleVerifier(), "test-secret", testAuthExpiry, zaptest.NewLogger(t))
-	invites := service.NewInviteService(st, zaptest.NewLogger(t))
-	code, err := invites.GenerateInvite(context.Background(), false)
+	svc := newTestServices(t, testutil.NewTestStore(t))
+	code, err := svc.Invites.GenerateInvite(context.Background(), false)
 	require.NoError(t, err)
-	_, err = auth.RegisterWithGoogle(context.Background(), "alice", "alice", code)
+	_, err = svc.Auth.RegisterWithGoogle(context.Background(), "alice", "alice", code)
 	require.NoError(t, err)
 
-	svc := handler.Services{
-		Auth:        auth,
+	return handler.NewRouter(svc, zaptest.NewLogger(t), false, "test-client-id"), svc.Invites
+}
+
+// newTestServices returns the services backed by st.
+func newTestServices(t *testing.T, st store.Store) handler.Services {
+	t.Helper()
+	return handler.Services{
+		Auth:        service.NewAuthService(st, testutil.NewFakeGoogleVerifier(), "test-secret", testAuthExpiry, zaptest.NewLogger(t)),
 		Groups:      service.NewGroupService(st, zaptest.NewLogger(t)),
 		Expenses:    service.NewExpenseService(st, time.Hour, zaptest.NewLogger(t)),
 		Settlements: service.NewSettlementService(st, zaptest.NewLogger(t)),
-		Invites:     invites,
+		Invites:     service.NewInviteService(st, zaptest.NewLogger(t)),
 		AuthZ:       service.NewAuthZService(st, zaptest.NewLogger(t)),
 		Users:       service.NewUserService(st, zaptest.NewLogger(t)),
 		Preferences: service.NewPreferencesService(st, zaptest.NewLogger(t)),
 		FXRates:     fxrates.NewCache(st, zaptest.NewLogger(t)),
 	}
-	return handler.NewRouter(svc, zaptest.NewLogger(t), false, "test-client-id"), invites
 }
 
 func sessionCookie(rr *httptest.ResponseRecorder) *http.Cookie {
