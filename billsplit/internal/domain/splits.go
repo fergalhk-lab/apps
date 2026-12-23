@@ -31,10 +31,15 @@ func ValidateSplits(total money.Money, splits map[string]money.Money, members []
 		if amount.Amount < 0 {
 			return fmt.Errorf("split for %q must not be negative", user)
 		}
-		var err error
-		if sum, err = sum.Add(amount); err != nil {
+		next, err := sum.Add(amount)
+		if err != nil {
 			return fmt.Errorf("split for %q: %w", user, err)
 		}
+		// Bounding sum by total also stops it wrapping around.
+		if amount.Amount > total.Amount-sum.Amount {
+			return fmt.Errorf("splits exceed total %s", total)
+		}
+		sum = next
 	}
 
 	if sum != total {

@@ -2,6 +2,7 @@
 package domain_test
 
 import (
+	"math"
 	"testing"
 
 	"github.com/fergalhk-lab/apps/billsplit/internal/domain"
@@ -48,4 +49,13 @@ func TestValidateSplits_SplitCurrencyMismatch(t *testing.T) {
 func TestValidateSplits_TotalMustBePositive(t *testing.T) {
 	require.Error(t, domain.ValidateSplits(gbp(0), map[string]money.Money{"alice": gbp(0)}, []string{"alice"}))
 	require.Error(t, domain.ValidateSplits(gbp(-100), map[string]money.Money{"alice": gbp(-100)}, []string{"alice"}))
+}
+
+// These splits wrap int64 round to exactly the total if they are summed
+// without a bound.
+func TestValidateSplits_OverflowingSumRejected(t *testing.T) {
+	err := domain.ValidateSplits(gbp(100), map[string]money.Money{
+		"alice": gbp(math.MaxInt64), "bob": gbp(math.MaxInt64), "carol": gbp(102),
+	}, []string{"alice", "bob", "carol"})
+	require.EqualError(t, err, "splits exceed total GBP 1.00")
 }
