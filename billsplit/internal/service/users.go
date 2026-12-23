@@ -21,11 +21,12 @@ var (
 
 // Profile is a user's own view of their account, as exposed by the API.
 type Profile struct {
-	ID          string             `json:"id"`
-	Username    string             `json:"username"`
-	IsAdmin     bool               `json:"isAdmin"`
-	Permissions domain.Permissions `json:"permissions"`
-	Preferences UserPreferences    `json:"preferences"`
+	ID           string             `json:"id"`
+	Username     string             `json:"username"`
+	IsAdmin      bool               `json:"isAdmin"`
+	Permissions  domain.Permissions `json:"permissions"`
+	Capabilities Capabilities       `json:"capabilities"`
+	Preferences  UserPreferences    `json:"preferences"`
 }
 
 type UserService struct {
@@ -52,11 +53,12 @@ func (us *UserService) Me(ctx context.Context, userID string) (Profile, error) {
 	}
 	u := ud.Users[i]
 	return Profile{
-		ID:          u.ID,
-		Username:    u.Username,
-		IsAdmin:     u.IsAdmin,
-		Permissions: u.Permissions,
-		Preferences: UserPreferences{FavouriteGroupID: u.FavouriteGroupID},
+		ID:           u.ID,
+		Username:     u.Username,
+		IsAdmin:      u.IsAdmin,
+		Permissions:  u.Permissions,
+		Capabilities: capabilitiesOf(u),
+		Preferences:  UserPreferences{FavouriteGroupID: u.FavouriteGroupID},
 	}, nil
 }
 

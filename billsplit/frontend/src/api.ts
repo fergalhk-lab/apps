@@ -107,11 +107,21 @@ export type UserSummary = { id: string; username: string; isAdmin: boolean; perm
 
 export type UserPreferences = { favouriteGroupID: string }
 
+// The actions that the current user can take. The server decides them.
+export type Capabilities = {
+  invite: boolean
+  manageUsers: boolean
+  setAdmin: boolean
+  manageFX: boolean
+  manageGroups: boolean
+}
+
 export type Me = {
   id: string
   username: string
   isAdmin: boolean
   permissions: Permissions
+  capabilities: Capabilities
   preferences: UserPreferences
 }
 

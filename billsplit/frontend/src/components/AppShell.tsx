@@ -4,7 +4,6 @@ import { Outlet, useMatch, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api, errorMessage, getIdentity, type Group, type Me } from '@/api'
 import { disableGoogleAutoSelect } from '@/lib/googleIdentity'
-import { canInvite } from '@/lib/permissions'
 import Sidebar, { type NavProps } from '@/components/Sidebar'
 import NavDrawer from '@/components/NavDrawer'
 import CreateGroupDialog from '@/components/CreateGroupDialog'
@@ -138,12 +137,12 @@ export default function AppShell() {
     favouriteGroupId,
     onToggleFavourite: handleToggleFavourite,
     username,
-    canInvite: canInvite(me),
-    canManageUsers: me?.isAdmin ?? false,
+    canInvite: me?.capabilities.invite ?? false,
+    canManageUsers: me?.capabilities.manageUsers ?? false,
     onManageUsers: () => setShowManageUsers(true),
-    canManageFX: me?.isAdmin ?? false,
+    canManageFX: me?.capabilities.manageFX ?? false,
     onManageFX: () => setShowFXAdmin(true),
-    canManageGroups: me?.isAdmin ?? false,
+    canManageGroups: me?.capabilities.manageGroups ?? false,
     onNewGroup: openCreateGroup,
     onLogout: handleLogout,
     showInvitePanel,
