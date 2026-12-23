@@ -75,8 +75,8 @@ func addExpenseHandler(expenses *service.ExpenseService, groups *service.GroupSe
 			originalExpense = &req.Amount
 		}
 
-		username := middleware.UsernameFromCtx(r)
-		eventID, err := expenses.AddExpense(r.Context(), groupID, username, req.Description, req.PaidBy, amount, splits, originalExpense)
+		userID := middleware.UserIDFromCtx(r)
+		eventID, err := expenses.AddExpense(r.Context(), groupID, userID, req.Description, req.PaidBy, amount, splits, originalExpense)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
@@ -132,8 +132,8 @@ func cancelExpenseHandler(expenses *service.ExpenseService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		groupID := r.PathValue("id")
 		eventID := r.PathValue("eventId")
-		username := middleware.UsernameFromCtx(r)
-		if err := expenses.CancelExpense(r.Context(), groupID, username, eventID); err != nil {
+		userID := middleware.UserIDFromCtx(r)
+		if err := expenses.CancelExpense(r.Context(), groupID, userID, eventID); err != nil {
 			if errors.Is(err, service.ErrEventNotFound) {
 				writeError(w, http.StatusNotFound, "event not found")
 				return

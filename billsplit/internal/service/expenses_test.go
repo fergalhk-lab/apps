@@ -26,40 +26,41 @@ func setupExpenseTest(t *testing.T) (*service.AuthService, *service.InviteServic
 
 func eur(n int64) money.Money { return money.New(n, "EUR") }
 
-func registerAndCreateGroup(t *testing.T, auth *service.AuthService, invites *service.InviteService, groups *service.GroupService) (groupID string) {
+func registerAndCreateGroup(t *testing.T, auth *service.AuthService, invites *service.InviteService, groups *service.GroupService) (groupID, aliceID, bobID string) {
 	t.Helper()
 	return registerAndCreateGroupIn(t, auth, invites, groups, "EUR")
 }
 
 // registerAndCreateGroupIn registers alice and bob and creates a group for them
 // with the given base currency.
-func registerAndCreateGroupIn(t *testing.T, auth *service.AuthService, invites *service.InviteService, groups *service.GroupService, currency string) (groupID string) {
+func registerAndCreateGroupIn(t *testing.T, auth *service.AuthService, invites *service.InviteService, groups *service.GroupService, currency string) (groupID, aliceID, bobID string) {
 	t.Helper()
 	ctx := context.Background()
 
 	codeA, err := invites.GenerateInvite(ctx, false)
 	require.NoError(t, err, "generate invite alice: %v", err)
-	_, err = auth.RegisterWithGoogle(ctx, "alice", "alice", codeA)
+	alice, err := auth.RegisterWithGoogle(ctx, "alice", "alice", codeA)
 	require.NoError(t, err, "register alice: %v", err)
 
 	codeB, err := invites.GenerateInvite(ctx, false)
 	require.NoError(t, err, "generate invite bob: %v", err)
-	_, err = auth.RegisterWithGoogle(ctx, "bob", "bob", codeB)
+	bob, err := auth.RegisterWithGoogle(ctx, "bob", "bob", codeB)
 	require.NoError(t, err, "register bob: %v", err)
 
-	groupID, err = groups.CreateGroup(ctx, "alice", "Trip", currency, []string{"bob"})
+	aliceID, bobID = alice.Claims.UserID, bob.Claims.UserID
+	groupID, err = groups.CreateGroup(ctx, aliceID, "Trip", currency, []string{bobID})
 	require.NoError(t, err, "create group: %v", err)
-	return groupID
+	return groupID, aliceID, bobID
 }
 
 func TestAddExpense(t *testing.T) {
 	auth, invites, groups, expenses := setupExpenseTest(t)
 	ctx := context.Background()
-	groupID := registerAndCreateGroup(t, auth, invites, groups)
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
 
-	eventID, err := expenses.AddExpense(ctx, groupID, "alice", "Dinner", "alice", eur(10000), map[string]money.Money{
-		"alice": eur(5000),
-		"bob":   eur(5000),
+	eventID, err := expenses.AddExpense(ctx, groupID, aliceID, "Dinner", aliceID, eur(10000), map[string]money.Money{
+		aliceID: eur(5000),
+		bobID:   eur(5000),
 	}, nil)
 	require.NoError(t, err, "add expense: %v", err)
 	require.NotEmpty(t, eventID, "expected non-empty event ID")
@@ -68,11 +69,11 @@ func TestAddExpense(t *testing.T) {
 func TestAddExpense_InvalidSplits(t *testing.T) {
 	auth, invites, groups, expenses := setupExpenseTest(t)
 	ctx := context.Background()
-	groupID := registerAndCreateGroup(t, auth, invites, groups)
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
 
-	_, err := expenses.AddExpense(ctx, groupID, "alice", "Dinner", "alice", eur(10000), map[string]money.Money{
-		"alice": eur(4000),
-		"bob":   eur(4000),
+	_, err := expenses.AddExpense(ctx, groupID, aliceID, "Dinner", aliceID, eur(10000), map[string]money.Money{
+		aliceID: eur(4000),
+		bobID:   eur(4000),
 	}, nil)
 	require.Error(t, err, "expected error for invalid splits")
 }
@@ -80,10 +81,10 @@ func TestAddExpense_InvalidSplits(t *testing.T) {
 func TestAddExpense_UnknownMemberInSplits(t *testing.T) {
 	auth, invites, groups, expenses := setupExpenseTest(t)
 	ctx := context.Background()
-	groupID := registerAndCreateGroup(t, auth, invites, groups)
+	groupID, aliceID, _ := registerAndCreateGroup(t, auth, invites, groups)
 
-	_, err := expenses.AddExpense(ctx, groupID, "alice", "Dinner", "alice", eur(10000), map[string]money.Money{
-		"alice":  eur(5000),
+	_, err := expenses.AddExpense(ctx, groupID, aliceID, "Dinner", aliceID, eur(10000), map[string]money.Money{
+		aliceID:  eur(5000),
 		"nobody": eur(5000),
 	}, nil)
 	require.Error(t, err, "expected error for unknown split member")
@@ -92,54 +93,54 @@ func TestAddExpense_UnknownMemberInSplits(t *testing.T) {
 func TestCancelExpense(t *testing.T) {
 	auth, invites, groups, expenses := setupExpenseTest(t)
 	ctx := context.Background()
-	groupID := registerAndCreateGroup(t, auth, invites, groups)
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
 
-	eventID, err := expenses.AddExpense(ctx, groupID, "alice", "Dinner", "alice", eur(10000), map[string]money.Money{
-		"alice": eur(5000),
-		"bob":   eur(5000),
+	eventID, err := expenses.AddExpense(ctx, groupID, aliceID, "Dinner", aliceID, eur(10000), map[string]money.Money{
+		aliceID: eur(5000),
+		bobID:   eur(5000),
 	}, nil)
 	require.NoError(t, err, "add expense: %v", err)
 
-	err = expenses.CancelExpense(ctx, groupID, "alice", eventID)
+	err = expenses.CancelExpense(ctx, groupID, aliceID, eventID)
 	require.NoError(t, err, "cancel expense: %v", err)
 }
 
 func TestCancelExpense_AlreadyCancelled(t *testing.T) {
 	auth, invites, groups, expenses := setupExpenseTest(t)
 	ctx := context.Background()
-	groupID := registerAndCreateGroup(t, auth, invites, groups)
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
 
-	eventID, _ := expenses.AddExpense(ctx, groupID, "alice", "Dinner", "alice", eur(10000), map[string]money.Money{
-		"alice": eur(5000),
-		"bob":   eur(5000),
+	eventID, _ := expenses.AddExpense(ctx, groupID, aliceID, "Dinner", aliceID, eur(10000), map[string]money.Money{
+		aliceID: eur(5000),
+		bobID:   eur(5000),
 	}, nil)
-	_ = expenses.CancelExpense(ctx, groupID, "alice", eventID)
+	_ = expenses.CancelExpense(ctx, groupID, aliceID, eventID)
 
-	err := expenses.CancelExpense(ctx, groupID, "alice", eventID)
+	err := expenses.CancelExpense(ctx, groupID, aliceID, eventID)
 	require.Error(t, err, "expected error cancelling already-cancelled expense")
 }
 
 func TestCancelExpense_NotFound(t *testing.T) {
 	auth, invites, groups, expenses := setupExpenseTest(t)
 	ctx := context.Background()
-	groupID := registerAndCreateGroup(t, auth, invites, groups)
+	groupID, aliceID, _ := registerAndCreateGroup(t, auth, invites, groups)
 
-	err := expenses.CancelExpense(ctx, groupID, "alice", "nonexistent-id")
+	err := expenses.CancelExpense(ctx, groupID, aliceID, "nonexistent-id")
 	require.ErrorIs(t, err, service.ErrEventNotFound)
 }
 
 func TestListEvents_NewestFirst(t *testing.T) {
 	auth, invites, groups, expenses := setupExpenseTest(t)
 	ctx := context.Background()
-	groupID := registerAndCreateGroup(t, auth, invites, groups)
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
 
-	id1, _ := expenses.AddExpense(ctx, groupID, "alice", "First", "alice", eur(6000), map[string]money.Money{
-		"alice": eur(3000),
-		"bob":   eur(3000),
+	id1, _ := expenses.AddExpense(ctx, groupID, aliceID, "First", aliceID, eur(6000), map[string]money.Money{
+		aliceID: eur(3000),
+		bobID:   eur(3000),
 	}, nil)
-	id2, _ := expenses.AddExpense(ctx, groupID, "alice", "Second", "alice", eur(4000), map[string]money.Money{
-		"alice": eur(2000),
-		"bob":   eur(2000),
+	id2, _ := expenses.AddExpense(ctx, groupID, aliceID, "Second", aliceID, eur(4000), map[string]money.Money{
+		aliceID: eur(2000),
+		bobID:   eur(2000),
 	}, nil)
 
 	events, total, err := expenses.ListEvents(ctx, groupID, 10, 0, false)
@@ -153,12 +154,12 @@ func TestListEvents_NewestFirst(t *testing.T) {
 func TestListEvents_Pagination(t *testing.T) {
 	auth, invites, groups, expenses := setupExpenseTest(t)
 	ctx := context.Background()
-	groupID := registerAndCreateGroup(t, auth, invites, groups)
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
 
 	for i := 0; i < 5; i++ {
-		_, err := expenses.AddExpense(ctx, groupID, "alice", "Expense", "alice", eur(2000), map[string]money.Money{
-			"alice": eur(1000),
-			"bob":   eur(1000),
+		_, err := expenses.AddExpense(ctx, groupID, aliceID, "Expense", aliceID, eur(2000), map[string]money.Money{
+			aliceID: eur(1000),
+			bobID:   eur(1000),
 		}, nil)
 		require.NoError(t, err, "add expense %d: %v", i, err)
 	}
@@ -181,17 +182,17 @@ func TestListEvents_Pagination(t *testing.T) {
 func TestListEvents_ExcludesReversalAndCancelledExpense(t *testing.T) {
 	auth, invites, groups, expenses := setupExpenseTest(t)
 	ctx := context.Background()
-	groupID := registerAndCreateGroup(t, auth, invites, groups)
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
 
-	kept, _ := expenses.AddExpense(ctx, groupID, "alice", "Kept", "alice", eur(6000), map[string]money.Money{
-		"alice": eur(3000),
-		"bob":   eur(3000),
+	kept, _ := expenses.AddExpense(ctx, groupID, aliceID, "Kept", aliceID, eur(6000), map[string]money.Money{
+		aliceID: eur(3000),
+		bobID:   eur(3000),
 	}, nil)
-	cancelled, _ := expenses.AddExpense(ctx, groupID, "alice", "Cancelled", "alice", eur(4000), map[string]money.Money{
-		"alice": eur(2000),
-		"bob":   eur(2000),
+	cancelled, _ := expenses.AddExpense(ctx, groupID, aliceID, "Cancelled", aliceID, eur(4000), map[string]money.Money{
+		aliceID: eur(2000),
+		bobID:   eur(2000),
 	}, nil)
-	require.NoError(t, expenses.CancelExpense(ctx, groupID, "alice", cancelled))
+	require.NoError(t, expenses.CancelExpense(ctx, groupID, aliceID, cancelled))
 
 	events, total, err := expenses.ListEvents(ctx, groupID, 10, 0, false)
 	require.NoError(t, err, "list events: %v", err)
@@ -208,17 +209,17 @@ func TestListEvents_ExcludesReversalAndCancelledExpense(t *testing.T) {
 func TestListEvents_IncludeReversedReturnsFullLog(t *testing.T) {
 	auth, invites, groups, expenses := setupExpenseTest(t)
 	ctx := context.Background()
-	groupID := registerAndCreateGroup(t, auth, invites, groups)
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
 
-	kept, _ := expenses.AddExpense(ctx, groupID, "alice", "Kept", "alice", eur(6000), map[string]money.Money{
-		"alice": eur(3000),
-		"bob":   eur(3000),
+	kept, _ := expenses.AddExpense(ctx, groupID, aliceID, "Kept", aliceID, eur(6000), map[string]money.Money{
+		aliceID: eur(3000),
+		bobID:   eur(3000),
 	}, nil)
-	cancelled, _ := expenses.AddExpense(ctx, groupID, "alice", "Cancelled", "alice", eur(4000), map[string]money.Money{
-		"alice": eur(2000),
-		"bob":   eur(2000),
+	cancelled, _ := expenses.AddExpense(ctx, groupID, aliceID, "Cancelled", aliceID, eur(4000), map[string]money.Money{
+		aliceID: eur(2000),
+		bobID:   eur(2000),
 	}, nil)
-	require.NoError(t, expenses.CancelExpense(ctx, groupID, "alice", cancelled))
+	require.NoError(t, expenses.CancelExpense(ctx, groupID, aliceID, cancelled))
 
 	events, total, err := expenses.ListEvents(ctx, groupID, 10, 0, true)
 	require.NoError(t, err, "list events: %v", err)
@@ -235,20 +236,20 @@ func TestListEvents_IncludeReversedReturnsFullLog(t *testing.T) {
 func TestListEvents_ExcludesReversedAcrossPagination(t *testing.T) {
 	auth, invites, groups, expenses := setupExpenseTest(t)
 	ctx := context.Background()
-	groupID := registerAndCreateGroup(t, auth, invites, groups)
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
 
 	ids := make([]string, 0, 5)
 	for i := 0; i < 5; i++ {
-		id, err := expenses.AddExpense(ctx, groupID, "alice", "Expense", "alice", eur(2000), map[string]money.Money{
-			"alice": eur(1000),
-			"bob":   eur(1000),
+		id, err := expenses.AddExpense(ctx, groupID, aliceID, "Expense", aliceID, eur(2000), map[string]money.Money{
+			aliceID: eur(1000),
+			bobID:   eur(1000),
 		}, nil)
 		require.NoError(t, err, "add expense %d: %v", i, err)
 		ids = append(ids, id)
 	}
 	// cancel the newest expense: if filtering ran after pagination, page 1 would
 	// be emptied by the dropped reversal + cancelled pair rather than backfilled.
-	require.NoError(t, expenses.CancelExpense(ctx, groupID, "alice", ids[4]))
+	require.NoError(t, expenses.CancelExpense(ctx, groupID, aliceID, ids[4]))
 
 	page1, total, err := expenses.ListEvents(ctx, groupID, 2, 0, false)
 	require.NoError(t, err, "list page 1: %v", err)
@@ -273,33 +274,33 @@ func TestListEvents_FilteringKeepsSettlements(t *testing.T) {
 	settlements := service.NewSettlementService(st, zaptest.NewLogger(t))
 	expenses := service.NewExpenseService(st, zaptest.NewLogger(t))
 
-	groupID := registerAndCreateGroup(t, auth, invites, groups)
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
 
-	cancelled, _ := expenses.AddExpense(ctx, groupID, "alice", "Cancelled", "alice", eur(4000), map[string]money.Money{
-		"alice": eur(2000),
-		"bob":   eur(2000),
+	cancelled, _ := expenses.AddExpense(ctx, groupID, aliceID, "Cancelled", aliceID, eur(4000), map[string]money.Money{
+		aliceID: eur(2000),
+		bobID:   eur(2000),
 	}, nil)
-	require.NoError(t, settlements.AddSettlement(ctx, groupID, "bob", "bob", "alice", eur(5000)))
-	require.NoError(t, expenses.CancelExpense(ctx, groupID, "alice", cancelled))
+	require.NoError(t, settlements.AddSettlement(ctx, groupID, bobID, bobID, aliceID, eur(5000)))
+	require.NoError(t, expenses.CancelExpense(ctx, groupID, aliceID, cancelled))
 
 	events, total, err := expenses.ListEvents(ctx, groupID, 10, 0, false)
 	require.NoError(t, err, "list events: %v", err)
 	require.Equal(t, 1, total, "settlement should survive reversal filtering")
 	require.Len(t, events, 1)
 	assert.Equal(t, domain.EventTypeSettlement, events[0].Type)
-	assert.Equal(t, "bob", events[0].From)
-	assert.Equal(t, "alice", events[0].To)
+	assert.Equal(t, bobID, events[0].From)
+	assert.Equal(t, aliceID, events[0].To)
 }
 
 func TestAddExpense_WithOriginalExpense(t *testing.T) {
 	auth, invites, groups, expenses := setupExpenseTest(t)
 	ctx := context.Background()
-	groupID := registerAndCreateGroup(t, auth, invites, groups)
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
 
 	orig := &money.Money{Amount: 10001, Currency: "USD"}
-	eventID, err := expenses.AddExpense(ctx, groupID, "alice", "Dinner", "alice", eur(5000), map[string]money.Money{
-		"alice": eur(2500),
-		"bob":   eur(2500),
+	eventID, err := expenses.AddExpense(ctx, groupID, aliceID, "Dinner", aliceID, eur(5000), map[string]money.Money{
+		aliceID: eur(2500),
+		bobID:   eur(2500),
 	}, orig)
 	require.NoError(t, err)
 	require.NotEmpty(t, eventID)
@@ -313,11 +314,11 @@ func TestAddExpense_WithOriginalExpense(t *testing.T) {
 func TestAddExpense_RejectsWrongCurrency(t *testing.T) {
 	auth, invites, groups, expenses := setupExpenseTest(t)
 	ctx := context.Background()
-	groupID := registerAndCreateGroupIn(t, auth, invites, groups, "GBP")
+	groupID, aliceID, bobID := registerAndCreateGroupIn(t, auth, invites, groups, "GBP")
 
-	_, err := expenses.AddExpense(ctx, groupID, "alice", "Dinner", "alice", eur(10000), map[string]money.Money{
-		"alice": eur(5000),
-		"bob":   eur(5000),
+	_, err := expenses.AddExpense(ctx, groupID, aliceID, "Dinner", aliceID, eur(10000), map[string]money.Money{
+		aliceID: eur(5000),
+		bobID:   eur(5000),
 	}, nil)
 	require.EqualError(t, err, "amount currency EUR does not match group currency GBP")
 }
@@ -325,12 +326,26 @@ func TestAddExpense_RejectsWrongCurrency(t *testing.T) {
 func TestAddExpense_RejectsNonPositiveAmount(t *testing.T) {
 	auth, invites, groups, expenses := setupExpenseTest(t)
 	ctx := context.Background()
-	groupID := registerAndCreateGroup(t, auth, invites, groups)
+	groupID, aliceID, _ := registerAndCreateGroup(t, auth, invites, groups)
 
 	for _, amount := range []int64{0, -100} {
-		_, err := expenses.AddExpense(ctx, groupID, "alice", "Dinner", "alice", eur(amount), map[string]money.Money{
-			"alice": eur(amount),
+		_, err := expenses.AddExpense(ctx, groupID, aliceID, "Dinner", aliceID, eur(amount), map[string]money.Money{
+			aliceID: eur(amount),
 		}, nil)
 		assert.ErrorContains(t, err, "positive", "amount %d", amount)
 	}
+}
+
+func TestAddExpense_PaidByNotMember(t *testing.T) {
+	auth, invites, groups, expenses := setupExpenseTest(t)
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
+
+	_, err := expenses.AddExpense(context.Background(), groupID, aliceID, "Dinner", "alice", eur(1000),
+		map[string]money.Money{aliceID: eur(500), bobID: eur(500)}, nil)
+	require.ErrorContains(t, err, "paidBy must be a group member")
+
+	events, total, err := expenses.ListEvents(context.Background(), groupID, 20, 0, true)
+	require.NoError(t, err)
+	assert.Zero(t, total)
+	assert.Empty(t, events)
 }

@@ -4,21 +4,25 @@ import { type Money } from '@/lib/money'
 
 const BASE = '/api'
 
+export const USER_ID_KEY = 'billsplit_user_id'
 export const USERNAME_KEY = 'billsplit_username'
 export const IS_ADMIN_KEY = 'billsplit_is_admin'
 
-export function storeIdentity(username: string, isAdmin: boolean): void {
+export function storeIdentity(userId: string, username: string, isAdmin: boolean): void {
+  localStorage.setItem(USER_ID_KEY, userId)
   localStorage.setItem(USERNAME_KEY, username)
   localStorage.setItem(IS_ADMIN_KEY, String(isAdmin))
 }
 
 export function clearIdentity(): void {
+  localStorage.removeItem(USER_ID_KEY)
   localStorage.removeItem(USERNAME_KEY)
   localStorage.removeItem(IS_ADMIN_KEY)
 }
 
-export function getIdentity(): { username: string; isAdmin: boolean } {
+export function getIdentity(): { userId: string; username: string; isAdmin: boolean } {
   return {
+    userId: localStorage.getItem(USER_ID_KEY) ?? '',
     username: localStorage.getItem(USERNAME_KEY) ?? '',
     isAdmin: localStorage.getItem(IS_ADMIN_KEY) === 'true',
   }
@@ -51,12 +55,14 @@ export type Settlement = {
   amount: Money
 }
 
+export type Member = { id: string; username: string }
+
 export type Group = {
   id: string
   name: string
   currency: string
   balances: Record<string, Money>
-  members: string[]
+  members: Member[]
   netBalance: Money
   settlements?: Settlement[]
 }
@@ -81,7 +87,7 @@ export type EventsResponse = {
   total: number
 }
 
-export type UserSummary = { id: string }
+export type UserSummary = { id: string; username: string }
 
 export type CurrenciesResponse = {
   base: string
@@ -90,7 +96,7 @@ export type CurrenciesResponse = {
 }
 
 export type GoogleLoginResult =
-  | { kind: 'signedIn'; username: string; isAdmin: boolean }
+  | { kind: 'signedIn'; userId: string; username: string; isAdmin: boolean }
   | { kind: 'notRegistered' }
 
 export const api = {
@@ -107,22 +113,22 @@ export const api = {
     if (!res.ok) {
       throw Object.assign(new Error(data.error || 'Request failed'), { status: res.status })
     }
-    storeIdentity(data.username, data.isAdmin)
-    return { kind: 'signedIn', username: data.username, isAdmin: data.isAdmin }
+    storeIdentity(data.id, data.username, data.isAdmin)
+    return { kind: 'signedIn', userId: data.id, username: data.username, isAdmin: data.isAdmin }
   },
 
   register: async (
     credential: string,
     username: string,
     inviteCode: string,
-  ): Promise<{ username: string; isAdmin: boolean }> => {
-    const res = await request<{ username: string; isAdmin: boolean }>('POST', '/auth/register', {
+  ): Promise<{ userId: string; username: string; isAdmin: boolean }> => {
+    const res = await request<{ id: string; username: string; isAdmin: boolean }>('POST', '/auth/register', {
       credential,
       username,
       inviteCode,
     })
-    storeIdentity(res.username, res.isAdmin)
-    return res
+    storeIdentity(res.id, res.username, res.isAdmin)
+    return { userId: res.id, username: res.username, isAdmin: res.isAdmin }
   },
 
   logout: async (): Promise<void> => {
@@ -155,8 +161,8 @@ export const api = {
   addSettlement: (groupId: string, payload: { from: string; to: string; amount: Money }) =>
     request<void>('POST', `/groups/${groupId}/settlements`, payload),
 
-  leaveGroup: (groupId: string, username: string) =>
-    request<void>('DELETE', `/groups/${groupId}/members/${username}`),
+  leaveGroup: (groupId: string, userId: string) =>
+    request<void>('DELETE', `/groups/${groupId}/members/${userId}`),
 
   deleteGroup: (id: string) => request<void>('DELETE', `/groups/${id}`),
 

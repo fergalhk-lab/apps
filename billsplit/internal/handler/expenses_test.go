@@ -35,15 +35,15 @@ func newTestRouterWithFXRates(t *testing.T, rates map[string]float64) (http.Hand
 	// Register alice and bob, create a EUR group
 	codeA, err := invites.GenerateInvite(ctx, false)
 	require.NoError(t, err)
-	_, err = auth.RegisterWithGoogle(ctx, "alice", "alice", codeA)
+	alice, err := auth.RegisterWithGoogle(ctx, "alice", "alice", codeA)
 	require.NoError(t, err)
 
 	codeB, err := invites.GenerateInvite(ctx, false)
 	require.NoError(t, err)
-	_, err = auth.RegisterWithGoogle(ctx, "bob", "bob", codeB)
+	bob, err := auth.RegisterWithGoogle(ctx, "bob", "bob", codeB)
 	require.NoError(t, err)
 
-	groupID, err := groups.CreateGroup(ctx, "alice", "Trip", "EUR", []string{"bob"})
+	groupID, err := groups.CreateGroup(ctx, alice.Claims.UserID, "Trip", "EUR", []string{bob.Claims.UserID})
 	require.NoError(t, err)
 
 	// Seed exchange rates into store
@@ -64,23 +64,30 @@ func newTestRouterWithFXRates(t *testing.T, rates map[string]float64) (http.Hand
 	return handler.NewRouter(svc, zaptest.NewLogger(t), false, "test-client-id"), groupID
 }
 
-func loginAs(t *testing.T, router http.Handler, username string) *http.Cookie {
+// loginAs signs in username and returns the session cookie and the user's ID.
+func loginAs(t *testing.T, router http.Handler, username string) (*http.Cookie, string) {
 	t.Helper()
 	rr := postJSON(router, "/api/auth/google", `{"credential":"`+username+`"}`)
 	require.Equal(t, http.StatusOK, rr.Code)
 	cookie := sessionCookie(rr)
 	require.NotNil(t, cookie)
-	return cookie
+
+	var resp struct {
+		ID string `json:"id"`
+	}
+	require.NoError(t, json.NewDecoder(rr.Body).Decode(&resp))
+	require.NotEmpty(t, resp.ID)
+	return cookie, resp.ID
 }
 
 // addExpense creates an expense via the API and returns its event ID.
-func addExpense(t *testing.T, router http.Handler, cookie *http.Cookie, groupID, description string) string {
+func addExpense(t *testing.T, router http.Handler, cookie *http.Cookie, groupID, description, aliceID, bobID string) string {
 	t.Helper()
 	body, _ := json.Marshal(map[string]interface{}{
 		"description": description,
 		"amount":      money.New(10000, "EUR"),
-		"paidBy":      "alice",
-		"splits":      map[string]money.Money{"alice": money.New(5000, "EUR"), "bob": money.New(5000, "EUR")},
+		"paidBy":      aliceID,
+		"splits":      map[string]money.Money{aliceID: money.New(5000, "EUR"), bobID: money.New(5000, "EUR")},
 	})
 	req := httptest.NewRequest(http.MethodPost, "/api/groups/"+groupID+"/expenses", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -117,10 +124,11 @@ func listEvents(t *testing.T, router http.Handler, cookie *http.Cookie, groupID,
 // back to the safe default of hiding cancelled expenses.
 func TestListEvents_ReversedQueryParam(t *testing.T) {
 	router, groupID := newTestRouterWithFXRates(t, map[string]float64{"USD": 1.0, "EUR": 0.9})
-	cookie := loginAs(t, router, "alice")
+	cookie, aliceID := loginAs(t, router, "alice")
+	_, bobID := loginAs(t, router, "bob")
 
-	addExpense(t, router, cookie, groupID, "Kept")
-	cancelled := addExpense(t, router, cookie, groupID, "Cancelled")
+	addExpense(t, router, cookie, groupID, "Kept", aliceID, bobID)
+	cancelled := addExpense(t, router, cookie, groupID, "Cancelled", aliceID, bobID)
 
 	req := httptest.NewRequest(http.MethodDelete, "/api/groups/"+groupID+"/expenses/"+cancelled, nil)
 	req.AddCookie(cookie)
@@ -148,8 +156,13 @@ func TestListEvents_ReversedQueryParam(t *testing.T) {
 	}
 }
 
-// post sends body to the group's sub-resource as the cookie's user.
-func post(router http.Handler, cookie *http.Cookie, groupID, resource, body string) *httptest.ResponseRecorder {
+// tripUsers holds the user IDs of the two members of the test group.
+type tripUsers struct{ alice, bob string }
+
+// post sends body to the group's sub-resource as the cookie's user. The JSON
+// strings "alice" and "bob" in body are replaced with the IDs of those users.
+func post(router http.Handler, cookie *http.Cookie, users tripUsers, groupID, resource, body string) *httptest.ResponseRecorder {
+	body = strings.NewReplacer(`"alice"`, `"`+users.alice+`"`, `"bob"`, `"`+users.bob+`"`).Replace(body)
 	req := httptest.NewRequest(http.MethodPost, "/api/groups/"+groupID+"/"+resource, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.AddCookie(cookie)
@@ -170,10 +183,12 @@ func getJSON(t *testing.T, router http.Handler, cookie *http.Cookie, path string
 }
 
 // eurTripRouter returns a router for a EUR group, logged in as alice.
-func eurTripRouter(t *testing.T) (http.Handler, *http.Cookie, string) {
+func eurTripRouter(t *testing.T) (http.Handler, *http.Cookie, string, tripUsers) {
 	t.Helper()
 	router, groupID := newTestRouterWithFXRates(t, map[string]float64{"USD": 1.0, "EUR": 0.9})
-	return router, loginAs(t, router, "alice"), groupID
+	cookie, aliceID := loginAs(t, router, "alice")
+	_, bobID := loginAs(t, router, "bob")
+	return router, cookie, groupID, tripUsers{alice: aliceID, bob: bobID}
 }
 
 // onlyEvent returns the single event recorded for the group.
@@ -193,40 +208,40 @@ const eurDinner = `{"description":"Dinner","amount":{"amount":1000,"currency":"E
 // TestAddExpense_CrossCurrency verifies that an expense in another currency is
 // converted to the group currency, with splits that still sum to the total.
 func TestAddExpense_CrossCurrency(t *testing.T) {
-	router, cookie, groupID := eurTripRouter(t)
+	router, cookie, groupID, users := eurTripRouter(t)
 
-	rr := post(router, cookie, groupID, "expenses", `{"description":"Dinner","amount":{"amount":10001,"currency":"USD"},"paidBy":"alice",
+	rr := post(router, cookie, users, groupID, "expenses", `{"description":"Dinner","amount":{"amount":10001,"currency":"USD"},"paidBy":"alice",
 		"splits":{"alice":{"amount":5001,"currency":"USD"},"bob":{"amount":5000,"currency":"USD"}}}`)
 	require.Equal(t, http.StatusCreated, rr.Code, rr.Body.String())
 
 	event := onlyEvent(t, router, cookie, groupID)
 	assert.Equal(t, money.New(9001, "EUR"), event.Amount)
-	assert.Equal(t, map[string]money.Money{"alice": money.New(4501, "EUR"), "bob": money.New(4500, "EUR")}, event.Splits)
+	assert.Equal(t, map[string]money.Money{users.alice: money.New(4501, "EUR"), users.bob: money.New(4500, "EUR")}, event.Splits)
 	assert.Equal(t, &money.Money{Amount: 10001, Currency: "USD"}, event.OriginalExpense)
 }
 
 func TestAddExpense_SameCurrencyHasNoOriginalExpense(t *testing.T) {
-	router, cookie, groupID := eurTripRouter(t)
+	router, cookie, groupID, users := eurTripRouter(t)
 
-	rr := post(router, cookie, groupID, "expenses", eurDinner)
+	rr := post(router, cookie, users, groupID, "expenses", eurDinner)
 	require.Equal(t, http.StatusCreated, rr.Code, rr.Body.String())
 
 	assert.Nil(t, onlyEvent(t, router, cookie, groupID).OriginalExpense)
 }
 
 func TestAddExpense_RejectsFractionalMinorAmount(t *testing.T) {
-	router, cookie, groupID := eurTripRouter(t)
+	router, cookie, groupID, users := eurTripRouter(t)
 
-	rr := post(router, cookie, groupID, "expenses", `{"description":"Dinner","amount":{"amount":12.5,"currency":"EUR"},"paidBy":"alice",
+	rr := post(router, cookie, users, groupID, "expenses", `{"description":"Dinner","amount":{"amount":12.5,"currency":"EUR"},"paidBy":"alice",
 		"splits":{"alice":{"amount":12,"currency":"EUR"}}}`)
 	assert.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
 }
 
 func TestAddExpense_RejectsMalformedCurrency(t *testing.T) {
-	router, cookie, groupID := eurTripRouter(t)
+	router, cookie, groupID, users := eurTripRouter(t)
 
 	for _, currency := range []string{"eur", ""} {
-		rr := post(router, cookie, groupID, "expenses", `{"description":"Dinner","amount":{"amount":100,"currency":"`+currency+`"},"paidBy":"alice",
+		rr := post(router, cookie, users, groupID, "expenses", `{"description":"Dinner","amount":{"amount":100,"currency":"`+currency+`"},"paidBy":"alice",
 			"splits":{"alice":{"amount":100,"currency":"`+currency+`"}}}`)
 		assert.Equal(t, http.StatusBadRequest, rr.Code, "currency %q", currency)
 		assert.Contains(t, rr.Body.String(), "invalid currency code", "currency %q", currency)
@@ -234,9 +249,9 @@ func TestAddExpense_RejectsMalformedCurrency(t *testing.T) {
 }
 
 func TestAddExpense_RejectsSplitsThatDoNotSum(t *testing.T) {
-	router, cookie, groupID := eurTripRouter(t)
+	router, cookie, groupID, users := eurTripRouter(t)
 
-	rr := post(router, cookie, groupID, "expenses", `{"description":"Dinner","amount":{"amount":10001,"currency":"USD"},"paidBy":"alice",
+	rr := post(router, cookie, users, groupID, "expenses", `{"description":"Dinner","amount":{"amount":10001,"currency":"USD"},"paidBy":"alice",
 		"splits":{"alice":{"amount":5000,"currency":"USD"},"bob":{"amount":5000,"currency":"USD"}}}`)
 	assert.Equal(t, http.StatusBadRequest, rr.Code)
 	// The error names the input currency: the check runs before conversion.
@@ -244,34 +259,34 @@ func TestAddExpense_RejectsSplitsThatDoNotSum(t *testing.T) {
 }
 
 func TestAddSettlement_RejectsFractionalMinorAmount(t *testing.T) {
-	router, cookie, groupID := eurTripRouter(t)
+	router, cookie, groupID, users := eurTripRouter(t)
 
-	rr := post(router, cookie, groupID, "settlements", `{"from":"bob","to":"alice","amount":{"amount":12.5,"currency":"EUR"}}`)
+	rr := post(router, cookie, users, groupID, "settlements", `{"from":"bob","to":"alice","amount":{"amount":12.5,"currency":"EUR"}}`)
 	assert.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
 }
 
 func TestAddSettlement_RejectsMalformedCurrency(t *testing.T) {
-	router, cookie, groupID := eurTripRouter(t)
+	router, cookie, groupID, users := eurTripRouter(t)
 
-	rr := post(router, cookie, groupID, "settlements", `{"from":"bob","to":"alice","amount":{"amount":100,"currency":"eur"}}`)
+	rr := post(router, cookie, users, groupID, "settlements", `{"from":"bob","to":"alice","amount":{"amount":100,"currency":"eur"}}`)
 	assert.Equal(t, http.StatusBadRequest, rr.Code)
 	assert.Contains(t, rr.Body.String(), "invalid currency code")
 }
 
 func TestGetGroup_ReturnsMoneyBalances(t *testing.T) {
-	router, cookie, groupID := eurTripRouter(t)
+	router, cookie, groupID, users := eurTripRouter(t)
 
-	rr := post(router, cookie, groupID, "expenses", eurDinner)
+	rr := post(router, cookie, users, groupID, "expenses", eurDinner)
 	require.Equal(t, http.StatusCreated, rr.Code, rr.Body.String())
 
 	var detail service.GroupDetail
 	getJSON(t, router, cookie, "/api/groups/"+groupID, &detail)
-	assert.Equal(t, map[string]money.Money{"alice": money.New(500, "EUR"), "bob": money.New(-500, "EUR")}, detail.Balances)
-	assert.Equal(t, []domain.Settlement{{From: "bob", To: "alice", Amount: money.New(500, "EUR")}}, detail.Settlements)
+	assert.Equal(t, map[string]money.Money{users.alice: money.New(500, "EUR"), users.bob: money.New(-500, "EUR")}, detail.Balances)
+	assert.Equal(t, []domain.Settlement{{From: users.bob, To: users.alice, Amount: money.New(500, "EUR")}}, detail.Settlements)
 }
 
 func TestCreateGroup_RejectsMalformedCurrency(t *testing.T) {
-	router, cookie, _ := eurTripRouter(t)
+	router, cookie, _, _ := eurTripRouter(t)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/groups", strings.NewReader(`{"name":"Trip","currency":"eur","members":[]}`))
 	req.Header.Set("Content-Type", "application/json")
@@ -281,4 +296,16 @@ func TestCreateGroup_RejectsMalformedCurrency(t *testing.T) {
 
 	assert.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
 	assert.Contains(t, rr.Body.String(), "invalid currency code")
+}
+
+func TestCreateGroupHandler_UsernameMemberIsBadRequest(t *testing.T) {
+	router, cookie, _, _ := eurTripRouter(t)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/groups", strings.NewReader(`{"name":"Trip","currency":"EUR","members":["bob"]}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(cookie)
+	rr := httptest.NewRecorder()
+	router.ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code, "create group: %s", rr.Body.String())
 }

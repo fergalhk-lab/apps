@@ -12,13 +12,13 @@ import (
 type contextKey string
 
 const (
-	ctxUsername       contextKey = "username"
+	ctxUserID         contextKey = "userID"
 	ctxIsAdmin        contextKey = "isAdmin"
 	SessionCookieName            = "session"
 )
 
-func UsernameFromCtx(r *http.Request) string {
-	v, _ := r.Context().Value(ctxUsername).(string)
+func UserIDFromCtx(r *http.Request) string {
+	v, _ := r.Context().Value(ctxUserID).(string)
 	return v
 }
 
@@ -39,7 +39,7 @@ func RequireAuth(auth *service.AuthService, next http.Handler) http.Handler {
 			writeError(w, http.StatusUnauthorized, "invalid token")
 			return
 		}
-		ctx := context.WithValue(r.Context(), ctxUsername, claims.Username)
+		ctx := context.WithValue(r.Context(), ctxUserID, claims.UserID)
 		ctx = context.WithValue(ctx, ctxIsAdmin, claims.IsAdmin)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})

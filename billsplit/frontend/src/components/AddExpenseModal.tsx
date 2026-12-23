@@ -60,28 +60,29 @@ export function computeSplits(
 
 interface Props {
   group: Group
-  currentUsername: string
+  currentUserId: string
   onClose: () => void
   onSaved: () => void
 }
 
-export default function AddExpenseModal({ group, currentUsername, onClose, onSaved }: Props) {
+export default function AddExpenseModal({ group, currentUserId, onClose, onSaved }: Props) {
+  const memberIds = group.members.map(m => m.id)
   const [description, setDescription] = useState('')
   const [amount, setAmount] = useState('')
   const [currency, setCurrency] = useState(group.currency)
   const [currencies, setCurrencies] = useState<string[]>([])
   const [paidBy, setPaidBy] = useState(
-    group.members.includes(currentUsername) ? currentUsername : (group.members[0] ?? '')
+    memberIds.includes(currentUserId) ? currentUserId : (memberIds[0] ?? '')
   )
   const [splitMode, setSplitMode] = useState<SplitMode>('equal')
   const [shares, setShares] = useState<Record<string, string>>(
-    () => Object.fromEntries(group.members.map(m => [m, '1']))
+    () => Object.fromEntries(memberIds.map(id => [id, '1']))
   )
   const [fixed, setFixed] = useState<Record<string, string>>(
-    () => Object.fromEntries(group.members.map(m => [m, '0']))
+    () => Object.fromEntries(memberIds.map(id => [id, '0']))
   )
   const [percentages, setPercentages] = useState<Record<string, string>>(
-    () => Object.fromEntries(group.members.map(m => [m, (100 / group.members.length).toFixed(2)]))
+    () => Object.fromEntries(memberIds.map(id => [id, (100 / memberIds.length).toFixed(2)]))
   )
   const [error, setError] = useState('')
 
@@ -92,14 +93,14 @@ export default function AddExpenseModal({ group, currentUsername, onClose, onSav
   }, [])
 
   const total = parseMoney(amount, currency)
-  const splits = computeSplits(splitMode, total, group.members, shares, fixed, percentages)
+  const splits = computeSplits(splitMode, total, memberIds, shares, fixed, percentages)
   const splitsTotal = {
     amount: Object.values(splits ?? {}).reduce((a, b) => a + b.amount, 0),
     currency,
   }
   const splitsMismatch = splitMode === 'fixed' && total && splits && splitsTotal.amount !== total.amount
   const percentageSum = splitMode === 'percentage'
-    ? group.members.reduce((acc, m) => acc + (parseFloat(percentages[m]) || 0), 0)
+    ? memberIds.reduce((acc, id) => acc + (parseFloat(percentages[id]) || 0), 0)
     : 100
   const percentageMismatch = splitMode === 'percentage' && amount && Math.abs(percentageSum - 100) > 0.01
 
@@ -107,7 +108,7 @@ export default function AddExpenseModal({ group, currentUsername, onClose, onSav
     e.preventDefault()
     setError('')
     const invalidFixed = splitMode === 'fixed' &&
-      group.members.some(m => fixed[m].trim() && !parseMoney(fixed[m], currency))
+      memberIds.some(id => fixed[id].trim() && !parseMoney(fixed[id], currency))
     if ((amount && !total) || invalidFixed) {
       setError(`Enter an amount with at most ${exponent(currency)} decimal places`)
       return
@@ -178,7 +179,7 @@ export default function AddExpenseModal({ group, currentUsername, onClose, onSav
             <Select value={paidBy} onValueChange={setPaidBy}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
-                {group.members.map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}
+                {group.members.map(m => <SelectItem key={m.id} value={m.id}>{m.username}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
@@ -198,15 +199,15 @@ export default function AddExpenseModal({ group, currentUsername, onClose, onSav
           {splitMode === 'shares' && (
             <div className="space-y-2">
               {group.members.map(m => (
-                <div key={m} className="flex items-center gap-3">
-                  <Label className="w-24 truncate">{m}</Label>
+                <div key={m.id} className="flex items-center gap-3">
+                  <Label className="w-24 truncate">{m.username}</Label>
                   <Input
                     type="number"
                     step="0.1"
                     min="0"
                     className="w-24"
-                    value={shares[m]}
-                    onChange={e => setShares({ ...shares, [m]: e.target.value })}
+                    value={shares[m.id]}
+                    onChange={e => setShares({ ...shares, [m.id]: e.target.value })}
                   />
                 </div>
               ))}
@@ -216,8 +217,8 @@ export default function AddExpenseModal({ group, currentUsername, onClose, onSav
           {splitMode === 'percentage' && (
             <div className="space-y-2">
               {group.members.map(m => (
-                <div key={m} className="flex items-center gap-3">
-                  <Label className="w-24 truncate">{m}</Label>
+                <div key={m.id} className="flex items-center gap-3">
+                  <Label className="w-24 truncate">{m.username}</Label>
                   <div className="flex items-center gap-1">
                     <Input
                       type="number"
@@ -225,8 +226,8 @@ export default function AddExpenseModal({ group, currentUsername, onClose, onSav
                       min="0"
                       max="100"
                       className="w-24"
-                      value={percentages[m]}
-                      onChange={e => setPercentages({ ...percentages, [m]: e.target.value })}
+                      value={percentages[m.id]}
+                      onChange={e => setPercentages({ ...percentages, [m.id]: e.target.value })}
                     />
                     <span className="text-sm text-muted-foreground">%</span>
                   </div>
@@ -243,15 +244,15 @@ export default function AddExpenseModal({ group, currentUsername, onClose, onSav
           {splitMode === 'fixed' && (
             <div className="space-y-2">
               {group.members.map(m => (
-                <div key={m} className="flex items-center gap-3">
-                  <Label className="w-24 truncate">{m}</Label>
+                <div key={m.id} className="flex items-center gap-3">
+                  <Label className="w-24 truncate">{m.username}</Label>
                   <Input
                     type="number"
                     step="any"
                     min="0"
                     className="w-24"
-                    value={fixed[m]}
-                    onChange={e => setFixed({ ...fixed, [m]: e.target.value })}
+                    value={fixed[m.id]}
+                    onChange={e => setFixed({ ...fixed, [m.id]: e.target.value })}
                   />
                 </div>
               ))}

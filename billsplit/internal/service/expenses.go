@@ -45,6 +45,9 @@ func (es *ExpenseService) AddExpense(ctx context.Context, groupID, createdBy, de
 		if _, ok := memberSet[createdBy]; !ok {
 			return nil, fmt.Errorf("user is not a member of this group")
 		}
+		if _, ok := memberSet[paidBy]; !ok {
+			return nil, fmt.Errorf("paidBy must be a group member")
+		}
 		if amount.Currency != g.Currency {
 			return nil, fmt.Errorf("amount currency %s does not match group currency %s", amount.Currency, g.Currency)
 		}

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useParams, useOutletContext, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api, type Group, type GroupEvent, type Settlement } from '@/api'
+import { memberName } from '@/lib/members'
 import { formatMoney, formatSigned } from '@/lib/money'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -9,13 +10,13 @@ import { Badge } from '@/components/ui/badge'
 import AddExpenseModal from '@/components/AddExpenseModal'
 import AddSettlementModal from '@/components/AddSettlementModal'
 
-type OutletContext = { reloadGroups: () => void; username: string }
+type OutletContext = { reloadGroups: () => void; userId: string }
 
 const LIMIT = 20
 
 export default function GroupDetail() {
   const { groupId } = useParams<{ groupId: string }>()
-  const { reloadGroups, username } = useOutletContext<OutletContext>()
+  const { reloadGroups, userId } = useOutletContext<OutletContext>()
   const [group, setGroup] = useState<Group | null>(null)
   const [events, setEvents] = useState<GroupEvent[]>([])
   const [total, setTotal] = useState(0)
@@ -87,6 +88,9 @@ export default function GroupDetail() {
 
   if (!group) return <div className="p-8 text-muted-foreground">Loading...</div>
 
+  const nameOf = (id: string) => memberName(group.members, id)
+  const byName = ([a]: [string, unknown], [b]: [string, unknown]) => nameOf(a).localeCompare(nameOf(b))
+
   return (
     <div className="p-6 max-w-2xl mx-auto space-y-6">
       {/* Header */}
@@ -117,9 +121,9 @@ export default function GroupDetail() {
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-2">
-          {Object.entries(group.balances ?? {}).map(([user, bal]) => (
-            <div key={user} className="flex justify-between items-center">
-              <span className="text-sm">{user}</span>
+          {Object.entries(group.balances ?? {}).sort(byName).map(([id, bal]) => (
+            <div key={id} className="flex justify-between items-center">
+              <span className="text-sm">{nameOf(id)}</span>
               <span className={`text-sm font-semibold ${bal.amount >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
                 {formatSigned(bal)}
               </span>
@@ -140,9 +144,9 @@ export default function GroupDetail() {
             {group.settlements!.map((s, i) => (
               <div key={i} className="flex justify-between items-center">
                 <div className="text-sm">
-                  <span className="font-medium">{s.from}</span>
+                  <span className="font-medium">{nameOf(s.from)}</span>
                   <span className="text-muted-foreground mx-2">→</span>
-                  <span className="font-medium">{s.to}</span>
+                  <span className="font-medium">{nameOf(s.to)}</span>
                 </div>
                 <div className="flex items-center gap-3">
                   <span className="text-sm font-semibold">
@@ -180,7 +184,7 @@ export default function GroupDetail() {
                     <div>
                       <p className="font-medium text-sm">{e.description}</p>
                       <p className="text-xs text-muted-foreground">
-                        Paid by {e.paidBy} · {new Date(e.createdAt).toLocaleDateString()}
+                        Paid by {nameOf(e.paidBy!)} · {new Date(e.createdAt).toLocaleDateString()}
                       </p>
                     </div>
                     <div className="text-right ml-4">
@@ -196,10 +200,10 @@ export default function GroupDetail() {
                         </p>
                       )}
                       {Object.entries(e.splits ?? {})
-                        .sort(([a], [b]) => a.localeCompare(b))
-                        .map(([member, amount]) => (
-                          <div key={member} className="flex justify-between text-xs text-muted-foreground max-w-xs">
-                            <span>{member}</span>
+                        .sort(byName)
+                        .map(([id, amount]) => (
+                          <div key={id} className="flex justify-between text-xs text-muted-foreground max-w-xs">
+                            <span>{nameOf(id)}</span>
                             <span>{formatMoney(amount)}</span>
                           </div>
                         ))}
@@ -223,7 +227,7 @@ export default function GroupDetail() {
                   <div>
                     <p className="font-medium text-sm">Settlement</p>
                     <p className="text-xs text-muted-foreground">
-                      {e.from} → {e.to} · {new Date(e.createdAt).toLocaleDateString()}
+                      {nameOf(e.from!)} → {nameOf(e.to!)} · {new Date(e.createdAt).toLocaleDateString()}
                     </p>
                   </div>
                   <p className="font-semibold text-sm">{e.amount && formatMoney(e.amount)}</p>
@@ -249,7 +253,7 @@ export default function GroupDetail() {
       {showExpense && (
         <AddExpenseModal
           group={group}
-          currentUsername={username}
+          currentUserId={userId}
           onClose={() => setShowExpense(false)}
           onSaved={() => { setShowExpense(false); refresh() }}
         />

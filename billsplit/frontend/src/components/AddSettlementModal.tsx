@@ -29,8 +29,8 @@ interface Props {
 }
 
 export default function AddSettlementModal({ group, onClose, onSaved, initialFrom, initialTo, initialAmount }: Props) {
-  const [from, setFrom] = useState(initialFrom ?? group.members[0] ?? '')
-  const [to, setTo] = useState(initialTo ?? group.members[1] ?? group.members[0] ?? '')
+  const [from, setFrom] = useState(initialFrom ?? group.members[0]?.id ?? '')
+  const [to, setTo] = useState(initialTo ?? group.members[1]?.id ?? group.members[0]?.id ?? '')
   const [amount, setAmount] = useState(initialAmount ? formatAmount(initialAmount) : '')
   const [error, setError] = useState('')
 
@@ -70,7 +70,7 @@ export default function AddSettlementModal({ group, onClose, onSaved, initialFro
             <Select value={from} onValueChange={setFrom}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
-                {group.members.map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}
+                {group.members.map(m => <SelectItem key={m.id} value={m.id}>{m.username}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
@@ -79,7 +79,7 @@ export default function AddSettlementModal({ group, onClose, onSaved, initialFro
             <Select value={to} onValueChange={setTo}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
-                {group.members.map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}
+                {group.members.map(m => <SelectItem key={m.id} value={m.id}>{m.username}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>

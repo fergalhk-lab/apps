@@ -25,9 +25,9 @@ func setupSettlementTest(t *testing.T) (*service.AuthService, *service.InviteSer
 func TestAddSettlement(t *testing.T) {
 	auth, invites, groups, settlements := setupSettlementTest(t)
 	ctx := context.Background()
-	groupID := registerAndCreateGroup(t, auth, invites, groups)
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
 
-	err := settlements.AddSettlement(ctx, groupID, "bob", "bob", "alice", eur(5000))
+	err := settlements.AddSettlement(ctx, groupID, bobID, bobID, aliceID, eur(5000))
 	require.NoError(t, err, "add settlement: %v", err)
 }
 
@@ -48,35 +48,35 @@ func TestAddSettlement_AppearsInListEvents(t *testing.T) {
 	settlements := service.NewSettlementService(st, zaptest.NewLogger(t))
 	expenses := service.NewExpenseService(st, zaptest.NewLogger(t))
 
-	groupID := registerAndCreateGroup(t, auth, invites, groups)
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
 
-	err := settlements.AddSettlement(ctx, groupID, "bob", "bob", "alice", eur(5000))
+	err := settlements.AddSettlement(ctx, groupID, bobID, bobID, aliceID, eur(5000))
 	require.NoError(t, err, "add settlement: %v", err)
 
 	events, total, err := expenses.ListEvents(ctx, groupID, 10, 0, false)
 	require.NoError(t, err, "list events: %v", err)
 	require.Equal(t, 1, total, "expected total=1, got %d", total)
 	require.Len(t, events, 1, "expected 1 event, got %d", len(events))
-	assert.Equal(t, "bob", events[0].From, "unexpected settlement event: %+v", events[0])
-	assert.Equal(t, "alice", events[0].To, "unexpected settlement event: %+v", events[0])
+	assert.Equal(t, bobID, events[0].From, "unexpected settlement event: %+v", events[0])
+	assert.Equal(t, aliceID, events[0].To, "unexpected settlement event: %+v", events[0])
 }
 
 func TestAddSettlement_RejectsWrongCurrency(t *testing.T) {
 	auth, invites, groups, settlements := setupSettlementTest(t)
 	ctx := context.Background()
-	groupID := registerAndCreateGroupIn(t, auth, invites, groups, "GBP")
+	groupID, aliceID, bobID := registerAndCreateGroupIn(t, auth, invites, groups, "GBP")
 
-	err := settlements.AddSettlement(ctx, groupID, "bob", "bob", "alice", eur(100))
+	err := settlements.AddSettlement(ctx, groupID, bobID, bobID, aliceID, eur(100))
 	require.EqualError(t, err, "amount currency EUR does not match group currency GBP")
 }
 
 func TestAddSettlement_RejectsNonPositiveAmount(t *testing.T) {
 	auth, invites, groups, settlements := setupSettlementTest(t)
 	ctx := context.Background()
-	groupID := registerAndCreateGroup(t, auth, invites, groups)
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
 
 	for _, amount := range []int64{0, -100} {
-		err := settlements.AddSettlement(ctx, groupID, "bob", "bob", "alice", eur(amount))
+		err := settlements.AddSettlement(ctx, groupID, bobID, bobID, aliceID, eur(amount))
 		assert.EqualError(t, err, "amount must be positive", "amount %d", amount)
 	}
 }

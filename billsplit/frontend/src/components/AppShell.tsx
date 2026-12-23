@@ -20,7 +20,7 @@ export default function AppShell() {
   const match = useMatch('/groups/:groupId')
   const activeGroupId = match?.params.groupId ?? null
 
-  const { username, isAdmin } = getIdentity()
+  const { userId, username, isAdmin } = getIdentity()
 
   async function loadGroups() {
     try {
@@ -85,12 +85,12 @@ export default function AppShell() {
       />
 
       <main className="flex-1 overflow-y-auto">
-        <Outlet context={{ reloadGroups: loadGroups, username }} />
+        <Outlet context={{ reloadGroups: loadGroups, userId }} />
       </main>
 
       {showCreateGroup && (
         <CreateGroupDialog
-          currentUsername={username}
+          currentUserId={userId}
           onClose={() => setShowCreateGroup(false)}
           onCreated={(groupId) => {
             setShowCreateGroup(false)
