@@ -4,7 +4,9 @@ import { api, type UserSummary } from '@/api'
 import { Badge } from '@/components/ui/badge'
 import {
   Dialog,
+  DialogBody,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
@@ -42,30 +44,36 @@ export default function ManageUsersDialog({ onClose }: Props) {
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Users</DialogTitle>
+          <DialogDescription className="sr-only">
+            Set which users can invite other people.
+          </DialogDescription>
         </DialogHeader>
-        {users.length > 0 && (
-          <ul className="max-h-72 overflow-y-auto border rounded-md divide-y">
-            {users.map(u => (
-              <li key={u.id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
-                <span className="flex items-center gap-2 min-w-0">
-                  <span className="truncate">{u.username}</span>
-                  {u.isAdmin && <Badge variant="secondary">Admin</Badge>}
-                </span>
-                <label className="flex flex-shrink-0 items-center gap-2 text-xs">
-                  <input
-                    type="checkbox"
-                    aria-label={`Can invite: ${u.username}`}
-                    checked={u.isAdmin || u.permissions.invite}
-                    disabled={u.isAdmin || pendingIds.includes(u.id)}
-                    onChange={e => setInvite(u, e.target.checked)}
-                  />
-                  Can invite
-                </label>
-              </li>
-            ))}
-          </ul>
-        )}
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        {/* The dialog body scrolls, so the list has no height limit of its own. */}
+        <DialogBody className="space-y-4">
+          {users.length > 0 && (
+            <ul className="border rounded-md divide-y">
+              {users.map(u => (
+                <li key={u.id} className="flex items-center justify-between gap-2 px-3 py-1 text-sm">
+                  <span className="flex items-center gap-2 min-w-0">
+                    <span className="truncate">{u.username}</span>
+                    {u.isAdmin && <Badge variant="secondary">Admin</Badge>}
+                  </span>
+                  <label className="flex flex-shrink-0 items-center gap-2 text-xs min-h-8 coarse:min-h-11">
+                    <input
+                      type="checkbox"
+                      aria-label={`Can invite: ${u.username}`}
+                      checked={u.isAdmin || u.permissions.invite}
+                      disabled={u.isAdmin || pendingIds.includes(u.id)}
+                      onChange={e => setInvite(u, e.target.checked)}
+                    />
+                    Can invite
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+          {error && <p role="alert" className="text-sm text-negative">{error}</p>}
+        </DialogBody>
       </DialogContent>
     </Dialog>
   )

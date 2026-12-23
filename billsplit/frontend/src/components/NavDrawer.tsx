@@ -10,7 +10,7 @@ import { cn, iconTarget } from '@/lib/utils'
 const DOCKED_SIDEBAR_QUERY = '(min-width: 768px)'
 
 /** The menu button and the navigation drawer that it opens. */
-export default function NavDrawer({ onNewGroup, ...navProps }: NavProps) {
+export default function NavDrawer({ onNewGroup, onManageUsers, ...navProps }: NavProps) {
   const [open, setOpen] = useState(false)
 
   useEffect(() => {
@@ -44,6 +44,10 @@ export default function NavDrawer({ onNewGroup, ...navProps }: NavProps) {
             onNewGroup={() => {
               setOpen(false)
               onNewGroup()
+            }}
+            onManageUsers={() => {
+              setOpen(false)
+              onManageUsers()
             }}
             headerAction={
               <DialogPrimitive.Close
