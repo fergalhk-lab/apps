@@ -11,6 +11,7 @@ import (
 	"github.com/fergalhk-lab/apps/billsplit/internal/store"
 	"github.com/fergalhk-lab/apps/billsplit/internal/testutil"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap/zaptest"
@@ -70,20 +71,20 @@ func TestVerifyToken(t *testing.T) {
 
 func TestListUsers_ReturnsAllUsers(t *testing.T) {
 	auth, invites := newAuthAndInviteServices(t)
-	registerUser(t, auth, invites, "alice")
-	registerUser(t, auth, invites, "bob")
+	alice := registerUser(t, auth, invites, "alice")
+	bob := registerUser(t, auth, invites, "bob")
 
 	users, err := auth.ListUsers(context.Background())
 	require.NoError(t, err, "list users: %v", err)
 	require.Len(t, users, 2, "want 2 users, got %d", len(users))
-	byID := make(map[string]domain.UserSummary)
+	byUsername := make(map[string]domain.UserSummary)
 	for _, u := range users {
-		byID[u.ID] = u
+		byUsername[u.Username] = u
 	}
-	_, aliceOk := byID["alice"]
-	assert.True(t, aliceOk, "alice not in list")
-	_, bobOk := byID["bob"]
-	assert.True(t, bobOk, "bob not in list")
+	for name, sess := range map[string]service.Session{"alice": alice, "bob": bob} {
+		require.Contains(t, byUsername, name)
+		assert.Equal(t, sess.Claims.UserID, byUsername[name].ID, "%s ID", name)
+	}
 }
 
 func TestListUsers_AdminFlagPreserved(t *testing.T) {
@@ -95,14 +96,14 @@ func TestListUsers_AdminFlagPreserved(t *testing.T) {
 
 	users, err := auth.ListUsers(context.Background())
 	require.NoError(t, err, "list users: %v", err)
-	byID := make(map[string]domain.UserSummary)
+	byUsername := make(map[string]domain.UserSummary)
 	for _, u := range users {
-		byID[u.ID] = u
+		byUsername[u.Username] = u
 	}
-	_, aliceOk := byID["alice"]
+	_, aliceOk := byUsername["alice"]
 	require.True(t, aliceOk, "alice not in list")
-	assert.False(t, byID["alice"].IsAdmin, "alice should not be admin")
-	assert.True(t, byID["adminuser"].IsAdmin, "adminuser should be admin")
+	assert.False(t, byUsername["alice"].IsAdmin, "alice should not be admin")
+	assert.True(t, byUsername["adminuser"].IsAdmin, "adminuser should be admin")
 }
 
 func TestListUsers_EmptyWhenNoUsers(t *testing.T) {
@@ -110,6 +111,36 @@ func TestListUsers_EmptyWhenNoUsers(t *testing.T) {
 	users, err := auth.ListUsers(context.Background())
 	require.NoError(t, err, "list users: %v", err)
 	require.Len(t, users, 0, "want 0 users, got %d", len(users))
+}
+
+func TestRegisterWithGoogle_AssignsUUIDUserID(t *testing.T) {
+	auth, invites := newAuthAndInviteServices(t)
+	sess := registerUser(t, auth, invites, "alice")
+
+	_, err := uuid.Parse(sess.Claims.UserID)
+	require.NoError(t, err)
+
+	claims, err := auth.VerifyToken(sess.Token)
+	require.NoError(t, err)
+	assert.Equal(t, sess.Claims.UserID, claims.UserID)
+	assert.Equal(t, "alice", claims.Username)
+
+	// registerUser uses the username as the Google token.
+	login, err := auth.LoginWithGoogle(context.Background(), "alice")
+	require.NoError(t, err)
+	assert.Equal(t, sess.Claims.UserID, login.Claims.UserID)
+}
+
+func TestVerifyToken_RejectsTokenWithoutSub(t *testing.T) {
+	auth, _ := newAuthAndInviteServices(t)
+	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"username": "alice", "isAdmin": false, "exp": time.Now().Add(time.Hour).Unix(),
+	})
+	signed, err := tok.SignedString([]byte(testJWTSecret))
+	require.NoError(t, err)
+
+	_, err = auth.VerifyToken(signed)
+	require.Error(t, err)
 }
 
 func newGoogleAuth(t *testing.T) (*service.AuthService, *service.InviteService, *testutil.FakeGoogleVerifier, store.Store) {
@@ -132,7 +163,7 @@ func TestRegisterWithGoogle_CreatesUserAndSignsIn(t *testing.T) {
 	ctx := context.Background()
 	sess, err := auth.RegisterWithGoogle(ctx, "alice", "alice", newInvite(t, invites, false))
 	require.NoError(t, err)
-	assert.Equal(t, service.Claims{Username: "alice", IsAdmin: false}, sess.Claims)
+	assert.Equal(t, service.Claims{UserID: sess.Claims.UserID, Username: "alice", IsAdmin: false}, sess.Claims)
 	assert.NotEmpty(t, sess.Token)
 
 	sess, err = auth.LoginWithGoogle(ctx, "alice")

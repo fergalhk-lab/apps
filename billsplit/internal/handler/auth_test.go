@@ -15,6 +15,7 @@ import (
 	"github.com/fergalhk-lab/apps/billsplit/internal/middleware"
 	"github.com/fergalhk-lab/apps/billsplit/internal/service"
 	"github.com/fergalhk-lab/apps/billsplit/internal/testutil"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap/zaptest"
@@ -94,6 +95,10 @@ func requireSessionResponse(t *testing.T, rr *httptest.ResponseRecorder, usernam
 
 	var resp map[string]interface{}
 	require.NoError(t, json.NewDecoder(rr.Body).Decode(&resp))
+	id, ok := resp["id"].(string)
+	require.True(t, ok, "response id must be a string")
+	_, err := uuid.Parse(id)
+	require.NoError(t, err)
 	assert.Equal(t, username, resp["username"])
 	assert.Equal(t, false, resp["isAdmin"])
 }

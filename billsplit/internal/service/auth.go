@@ -12,6 +12,7 @@ import (
 	"github.com/fergalhk-lab/apps/billsplit/internal/domain"
 	"github.com/fergalhk-lab/apps/billsplit/internal/store"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 	"go.uber.org/zap"
 )
 
@@ -28,6 +29,7 @@ var (
 )
 
 type Claims struct {
+	UserID   string
 	Username string
 	IsAdmin  bool
 }
@@ -74,7 +76,7 @@ func (a *AuthService) ListUsers(ctx context.Context) ([]domain.UserSummary, erro
 	}
 	result := make([]domain.UserSummary, len(ud.Users))
 	for i, u := range ud.Users {
-		result[i] = domain.UserSummary{ID: u.Username, IsAdmin: u.IsAdmin}
+		result[i] = domain.UserSummary{ID: u.ID, Username: u.Username, IsAdmin: u.IsAdmin}
 	}
 	return result, nil
 }
@@ -93,12 +95,13 @@ func (a *AuthService) VerifyToken(tokenStr string) (Claims, error) {
 	if !ok {
 		return Claims{}, errors.New("invalid claims")
 	}
-	username, ok := mc["username"].(string)
-	if !ok || username == "" {
+	userID, ok := mc["sub"].(string)
+	if !ok || userID == "" {
 		return Claims{}, errors.New("invalid token claims")
 	}
+	username, _ := mc["username"].(string)
 	isAdmin, _ := mc["isAdmin"].(bool)
-	return Claims{Username: username, IsAdmin: isAdmin}, nil
+	return Claims{UserID: userID, Username: username, IsAdmin: isAdmin}, nil
 }
 
 // Store returns the underlying store for use by other services.
@@ -107,6 +110,7 @@ func (a *AuthService) Store() store.Store { return a.store }
 // issueToken mints a signed JWT for c and reports the lifetime stamped into it.
 func (a *AuthService) issueToken(c Claims) (Session, error) {
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"sub":      c.UserID,
 		"username": c.Username,
 		"isAdmin":  c.IsAdmin,
 		"exp":      time.Now().Add(a.expiry).Unix(),
@@ -159,7 +163,7 @@ func (a *AuthService) verify(ctx context.Context, idToken string) (GoogleIdentit
 }
 
 func userClaims(u domain.User) Claims {
-	return Claims{Username: u.Username, IsAdmin: u.IsAdmin}
+	return Claims{UserID: u.ID, Username: u.Username, IsAdmin: u.IsAdmin}
 }
 
 // LoginWithGoogle signs in the user whose stored Google subject matches the token.
@@ -224,6 +228,7 @@ func (a *AuthService) RegisterWithGoogle(ctx context.Context, idToken, username,
 			}
 		}
 		u := domain.User{
+			ID:          uuid.New().String(),
 			Username:    username,
 			GroupIDs:    []string{},
 			IsAdmin:     isAdmin,
