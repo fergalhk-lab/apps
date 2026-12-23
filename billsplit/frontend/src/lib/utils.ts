@@ -5,6 +5,10 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
+/** Container of the signed-out pages. It keeps the content clear of the safe-area insets. */
+export const authPage =
+  "min-h-screen flex items-center justify-center bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[calc(1rem+env(safe-area-inset-left))] pr-[calc(1rem+env(safe-area-inset-right))]"
+
 /** Hit area of an icon-only control that is not a `Button`. */
 export const iconTarget =
   "inline-flex shrink-0 items-center justify-center min-h-8 min-w-8 coarse:min-h-11 coarse:min-w-11"

@@ -1,5 +1,5 @@
 // frontend/src/components/CreateGroupDialog.tsx
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useId } from 'react'
 import { api, type UserSummary } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -22,7 +22,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
-import { X } from 'lucide-react'
+import { Check, X } from 'lucide-react'
 
 interface Props {
   currentUserId: string
@@ -37,6 +37,8 @@ export default function CreateGroupDialog({ currentUserId, onClose, onCreated }:
   const [availableUsers, setAvailableUsers] = useState<UserSummary[]>([])
   const [selectedMembers, setSelectedMembers] = useState<UserSummary[]>([])
   const [error, setError] = useState('')
+  const [pending, setPending] = useState(false)
+  const id = useId()
 
   useEffect(() => {
     api.getUsers()
@@ -60,16 +62,20 @@ export default function CreateGroupDialog({ currentUserId, onClose, onCreated }:
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    if (pending) return
     setError('')
     if (selectedMembers.length === 0) {
       setError('Add at least one other member')
       return
     }
+    setPending(true)
     try {
       const group = await api.createGroup(name, currency, selectedMembers.map(u => u.id))
       onCreated(group.id)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create group')
+    } finally {
+      setPending(false)
     }
   }
 
@@ -85,8 +91,9 @@ export default function CreateGroupDialog({ currentUserId, onClose, onCreated }:
         <form onSubmit={handleSubmit} className="contents">
           <DialogBody className="space-y-4">
             <div className="space-y-2">
-              <Label>Group name</Label>
+              <Label htmlFor={`${id}-name`}>Group name</Label>
               <Input
+                id={`${id}-name`}
                 placeholder="Weekend trip"
                 value={name}
                 onChange={e => setName(e.target.value)}
@@ -94,10 +101,10 @@ export default function CreateGroupDialog({ currentUserId, onClose, onCreated }:
               />
             </div>
             <div className="space-y-2">
-              <Label>Currency</Label>
+              <Label htmlFor={`${id}-currency`}>Currency</Label>
               {currencies.length > 0 ? (
                 <Select value={currency} onValueChange={setCurrency}>
-                  <SelectTrigger>
+                  <SelectTrigger id={`${id}-currency`}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -108,6 +115,7 @@ export default function CreateGroupDialog({ currentUserId, onClose, onCreated }:
                 </Select>
               ) : (
                 <Input
+                  id={`${id}-currency`}
                   placeholder="GBP"
                   value={currency}
                   onChange={e => setCurrency(e.target.value)}
@@ -115,13 +123,14 @@ export default function CreateGroupDialog({ currentUserId, onClose, onCreated }:
                 />
               )}
             </div>
-            <div className="space-y-2">
-              <Label>Members</Label>
+            {/* Members has no single control, so the label names the group. */}
+            <div role="group" aria-labelledby={`${id}-members`} className="space-y-2">
+              <Label id={`${id}-members`}>Members</Label>
               {/* Selected members chips */}
               <div className="min-h-10 border rounded-md p-2 flex flex-wrap gap-1">
                 {selectedMembers.length === 0 && (
                   <span className="text-xs text-muted-foreground italic self-center">
-                    Click below to add members…
+                    Select below to add members…
                   </span>
                 )}
                 {selectedMembers.map(u => (
@@ -149,11 +158,14 @@ export default function CreateGroupDialog({ currentUserId, onClose, onCreated }:
                       key={u.id}
                       type="button"
                       onClick={() => toggleMember(u)}
+                      aria-pressed={selected}
                       className={`w-full flex items-center gap-2 px-3 py-2 text-sm text-left transition-colors coarse:min-h-11 ${
                         selected ? 'bg-primary/10 text-primary' : 'hover:bg-muted'
                       }`}
                     >
-                      <span className="w-4 text-center">{selected ? '✓' : ''}</span>
+                      <span className="flex w-4 shrink-0 justify-center">
+                        {selected && <Check className="h-4 w-4" aria-hidden="true" />}
+                      </span>
                       {u.username}
                     </button>
                   )
@@ -164,10 +176,10 @@ export default function CreateGroupDialog({ currentUserId, onClose, onCreated }:
               </div>
             </div>
           </DialogBody>
-          {error && <p className="text-sm text-negative">{error}</p>}
+          {error && <p role="alert" className="text-sm text-negative">{error}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-            <Button type="submit">Create</Button>
+            <Button type="submit" pending={pending}>Create</Button>
           </DialogFooter>
         </form>
       </DialogContent>

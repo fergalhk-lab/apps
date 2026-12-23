@@ -1,5 +1,5 @@
 // frontend/src/components/AddExpenseModal.tsx
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useId } from 'react'
 import { api, type Group } from '@/api'
 import { allocate, exponent, formatAmount, parseMoney, type Money } from '@/lib/money'
 import { Button } from '@/components/ui/button'
@@ -110,6 +110,8 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
     () => Object.fromEntries(memberIds.map(id => [id, (100 / memberIds.length).toFixed(2)]))
   )
   const [error, setError] = useState('')
+  const [pending, setPending] = useState(false)
+  const id = useId()
   const [scanStatus, setScanStatus] = useState<ScanStatus>({ kind: 'idle' })
   const mounted = useRef(true)
   // The user can change the currency while an image is read.
@@ -194,6 +196,7 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    if (pending) return
     setError('')
     const invalidFixed = splitMode === 'fixed' &&
       memberIds.some(id => fixed[id].trim() && !parseMoney(fixed[id], currency))
@@ -214,12 +217,15 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
       setError(`Splits sum to ${formatAmount(splitsTotal)} but total is ${formatAmount(total)}`)
       return
     }
+    setPending(true)
     try {
       await api.addExpense(group.id, { description, amount: total, paidBy, splits })
       onSaved()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to add expense')
       if (err instanceof Error && 'status' in err && err.status === 429) onDuplicate()
+    } finally {
+      setPending(false)
     }
   }
 
@@ -245,8 +251,9 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
               <div className="h-px flex-1 bg-border" />
             </div>
             <div className="space-y-2">
-              <Label>Description</Label>
+              <Label htmlFor={`${id}-description`}>Description</Label>
               <Input
+                id={`${id}-description`}
                 placeholder="Description"
                 value={description}
                 onChange={e => setDescription(e.target.value)}
@@ -254,10 +261,12 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
               />
             </div>
             <div className="space-y-2">
-              <Label>Amount</Label>
+              <Label htmlFor={`${id}-amount`}>Amount</Label>
               <div className="flex gap-2">
                 <Input
+                  id={`${id}-amount`}
                   type="number"
+                  inputMode="decimal"
                   step="any"
                   min="0"
                   placeholder="0.00"
@@ -266,7 +275,7 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
                   required
                 />
                 <Select value={currency} onValueChange={setCurrency}>
-                  <SelectTrigger className="w-28">
+                  <SelectTrigger className="w-28" aria-label="Currency">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -278,18 +287,18 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
               </div>
             </div>
             <div className="space-y-2">
-              <Label>Paid by</Label>
+              <Label htmlFor={`${id}-paid-by`}>Paid by</Label>
               <Select value={paidBy} onValueChange={setPaidBy}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger id={`${id}-paid-by`}><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {group.members.map(m => <SelectItem key={m.id} value={m.id}>{m.username}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
             <div className="space-y-2">
-              <Label>Split</Label>
+              <Label htmlFor={`${id}-split`}>Split</Label>
               <Select value={splitMode} onValueChange={v => setSplitMode(v as SplitMode)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger id={`${id}-split`}><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="equal">Equal split</SelectItem>
                   <SelectItem value="shares">By shares</SelectItem>
@@ -302,9 +311,9 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
 
             {splitMode === 'single' && (
               <div className="space-y-2">
-                <Label>Owed by</Label>
+                <Label htmlFor={`${id}-owed-by`}>Owed by</Label>
                 <Select value={owedBy} onValueChange={setOwedBy}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger id={`${id}-owed-by`}><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {group.members.map(m => <SelectItem key={m.id} value={m.id}>{m.username}</SelectItem>)}
                   </SelectContent>
@@ -313,11 +322,12 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
             )}
 
             {splitMode === 'shares' && (
-              <div className="space-y-2">
+              <div role="group" aria-label="Shares" className="space-y-2">
                 {group.members.map(m => (
                   <div key={m.id} className="flex items-center gap-3">
-                    <Label className="w-24 truncate">{m.username}</Label>
+                    <Label htmlFor={`${id}-member-${m.id}`} className="w-24 truncate">{m.username}</Label>
                     <Input
+                      id={`${id}-member-${m.id}`}
                       type="number"
                       step="0.1"
                       min="0"
@@ -331,12 +341,13 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
             )}
 
             {splitMode === 'percentage' && (
-              <div className="space-y-2">
+              <div role="group" aria-label="Percentages" className="space-y-2">
                 {group.members.map(m => (
                   <div key={m.id} className="flex items-center gap-3">
-                    <Label className="w-24 truncate">{m.username}</Label>
+                    <Label htmlFor={`${id}-member-${m.id}`} className="w-24 truncate">{m.username}</Label>
                     <div className="flex items-center gap-1">
                       <Input
+                        id={`${id}-member-${m.id}`}
                         type="number"
                         step="0.01"
                         min="0"
@@ -358,12 +369,14 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
             )}
 
             {splitMode === 'fixed' && (
-              <div className="space-y-2">
+              <div role="group" aria-label="Fixed amounts" className="space-y-2">
                 {group.members.map(m => (
                   <div key={m.id} className="flex items-center gap-3">
-                    <Label className="w-24 truncate">{m.username}</Label>
+                    <Label htmlFor={`${id}-member-${m.id}`} className="w-24 truncate">{m.username}</Label>
                     <Input
+                      id={`${id}-member-${m.id}`}
                       type="number"
+                      inputMode="decimal"
                       step="any"
                       min="0"
                       className="w-24"
@@ -380,10 +393,10 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
               </div>
             )}
           </DialogBody>
-          {error && <p className="text-sm text-negative">{error}</p>}
+          {error && <p role="alert" className="text-sm text-negative">{error}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-            <Button type="submit">Add</Button>
+            <Button type="submit" pending={pending}>Add</Button>
           </DialogFooter>
         </form>
       </DialogContent>

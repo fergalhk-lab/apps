@@ -1,9 +1,11 @@
 import { useState, useEffect, useRef } from 'react'
 import { useParams, useOutletContext, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
+import { ChevronDown } from 'lucide-react'
 import { api, type Group, type GroupEvent, type Settlement } from '@/api'
 import { memberName } from '@/lib/members'
 import { formatMoney, formatSigned } from '@/lib/money'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -215,56 +217,66 @@ function GroupPage({ groupId }: { groupId: string }) {
           <p className="text-sm text-muted-foreground py-4 text-center">No transactions yet.</p>
         )}
 
-        {events.map(e => (
-          <Card key={e.id} className={e.type === 'expense' ? 'cursor-pointer hover:bg-muted/50 transition-colors' : ''}>
-            <CardContent className="py-3 px-4">
+        {events.map(e => {
+          const expanded = expandedId === e.id
+          const detailsId = `expense-${e.id}-details`
+          return (
+            <Card key={e.id}>
               {e.type === 'expense' && (
-                <div onClick={() => setExpandedId(e.id === expandedId ? null : e.id)}>
-                  <div className="flex justify-between items-start gap-4">
-                    <div className="min-w-0 break-words">
-                      <p className="font-medium text-sm">{e.description}</p>
-                      <p className="text-xs text-muted-foreground">
+                <>
+                  <button
+                    type="button"
+                    aria-expanded={expanded}
+                    aria-controls={detailsId}
+                    onClick={() => setExpandedId(expanded ? null : e.id)}
+                    className="flex w-full justify-between items-start gap-4 rounded-lg px-4 py-3 text-left ring-offset-background transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  >
+                    <span className="min-w-0 break-words">
+                      <span className="block font-medium text-sm">{e.description}</span>
+                      <span className="block text-xs text-muted-foreground">
                         Paid by {nameOf(e.paidBy!)} · {new Date(e.createdAt).toLocaleDateString()}
-                      </p>
-                    </div>
-                    <div className="shrink-0 text-right">
-                      <p className="whitespace-nowrap tabular-nums font-semibold text-sm">{e.amount && formatMoney(e.amount)}</p>
-                      <p className="text-xs text-muted-foreground">{expandedId === e.id ? '▲' : '▼'} splits</p>
-                    </div>
-                  </div>
-                  {expandedId === e.id && (
-                    <div className="mt-3 pt-3 border-t border-border space-y-1">
-                      {e.originalExpense && (
-                        <p className="text-xs text-muted-foreground">
-                          Original: {formatMoney(e.originalExpense)}
-                        </p>
-                      )}
-                      {Object.entries(e.splits ?? {})
-                        .sort(byName)
-                        .map(([id, amount]) => (
-                          <div key={id} className="flex justify-between gap-3 text-xs text-muted-foreground max-w-xs">
-                            <span className="min-w-0 truncate">{nameOf(id)}</span>
-                            <span className="shrink-0 whitespace-nowrap tabular-nums">{formatMoney(amount)}</span>
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-right">
+                      <span className="block whitespace-nowrap tabular-nums font-semibold text-sm">{e.amount && formatMoney(e.amount)}</span>
+                      <span className="flex items-center justify-end gap-1 text-xs text-muted-foreground">
+                        <ChevronDown className={cn('h-3 w-3 transition-transform', expanded && 'rotate-180')} aria-hidden="true" />
+                        splits
+                      </span>
+                    </span>
+                  </button>
+                  {/* Always in the page, so that `aria-controls` has a target. */}
+                  <div id={detailsId} hidden={!expanded} className="mx-4 py-3 border-t border-border space-y-1">
+                    {expanded && (
+                      <>
+                        {e.originalExpense && (
+                          <p className="text-xs text-muted-foreground">
+                            Original: {formatMoney(e.originalExpense)}
+                          </p>
+                        )}
+                        {Object.entries(e.splits ?? {})
+                          .sort(byName)
+                          .map(([id, amount]) => (
+                            <div key={id} className="flex justify-between gap-3 text-xs text-muted-foreground max-w-xs">
+                              <span className="min-w-0 truncate">{nameOf(id)}</span>
+                              <span className="shrink-0 whitespace-nowrap tabular-nums">{formatMoney(amount)}</span>
+                            </div>
+                          ))}
+                        {e.createdBy === userId && (
+                          <div className="pt-2">
+                            <Button size="sm" variant="destructive" onClick={() => setExpenseToCancel(e)}>
+                              Cancel expense
+                            </Button>
                           </div>
-                        ))}
-                      {e.createdBy === userId && (
-                        <div className="pt-2">
-                          <Button
-                            size="sm"
-                            variant="destructive"
-                            onClick={ev => { ev.stopPropagation(); setExpenseToCancel(e) }}
-                          >
-                            Cancel expense
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </>
               )}
 
               {e.type === 'settlement' && (
-                <div className="flex justify-between items-center gap-4">
+                <CardContent className="flex justify-between items-center gap-4 py-3 px-4">
                   <div className="min-w-0 break-words">
                     <p className="font-medium text-sm">Settlement</p>
                     <p className="text-xs text-muted-foreground">
@@ -272,11 +284,11 @@ function GroupPage({ groupId }: { groupId: string }) {
                     </p>
                   </div>
                   <p className="shrink-0 whitespace-nowrap tabular-nums font-semibold text-sm">{e.amount && formatMoney(e.amount)}</p>
-                </div>
+                </CardContent>
               )}
-            </CardContent>
-          </Card>
-        ))}
+            </Card>
+          )
+        })}
       </div>
 
       {/* Pagination */}
