@@ -102,6 +102,10 @@ func TestGetGroup_UnknownGroup(t *testing.T) {
 	}
 }
 
+func TestListEvents_MemberGets200(t *testing.T) {
+	assertTripStatus(t, "bob", http.MethodGet, "/expenses", http.StatusOK)
+}
+
 func TestListEvents_NonMemberGets403(t *testing.T) {
 	assertTripStatus(t, "carol", http.MethodGet, "/expenses", http.StatusForbidden)
 }
