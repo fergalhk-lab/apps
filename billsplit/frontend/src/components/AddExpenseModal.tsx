@@ -109,6 +109,19 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
     return () => { mounted.current = false }
   }, [])
 
+  // A file dropped outside the scan card would make the browser open it and discard the form.
+  useEffect(() => {
+    const blockFileDrop = (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes('Files')) e.preventDefault()
+    }
+    window.addEventListener('dragover', blockFileDrop)
+    window.addEventListener('drop', blockFileDrop)
+    return () => {
+      window.removeEventListener('dragover', blockFileDrop)
+      window.removeEventListener('drop', blockFileDrop)
+    }
+  }, [])
+
   useEffect(() => {
     api.getCurrencies()
       .then(res => setCurrencies(Object.keys(res.rates).sort()))
@@ -197,12 +210,7 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
 
   return (
     <Dialog open onOpenChange={open => !open && onClose()}>
-      {/* A drop that misses the scan card must not make the browser open the image. */}
-      <DialogContent
-        className="sm:max-w-md"
-        onDragOver={e => e.preventDefault()}
-        onDrop={e => e.preventDefault()}
-      >
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Add expense</DialogTitle>
         </DialogHeader>

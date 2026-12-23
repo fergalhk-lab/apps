@@ -82,11 +82,13 @@ export default function ScanReceiptCard({ status, onFile, onUnsupported }: Props
   }
 
   function handleDragOver(e: React.DragEvent) {
+    if (!e.dataTransfer.types.includes('Files')) return
     e.preventDefault()
     setDragging(true)
   }
 
   function handleDrop(e: React.DragEvent) {
+    if (!e.dataTransfer.types.includes('Files')) return
     e.preventDefault()
     setDragging(false)
     if (reading) return
