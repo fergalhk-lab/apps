@@ -5,7 +5,8 @@ import { toast } from 'sonner'
 import { api, getIdentity, type Group, type Me } from '@/api'
 import { disableGoogleAutoSelect } from '@/lib/googleIdentity'
 import { canInvite } from '@/lib/permissions'
-import Sidebar from '@/components/Sidebar'
+import Sidebar, { type NavProps } from '@/components/Sidebar'
+import NavDrawer from '@/components/NavDrawer'
 import CreateGroupDialog from '@/components/CreateGroupDialog'
 import ManageUsersDialog from '@/components/ManageUsersDialog'
 
@@ -31,6 +32,7 @@ export default function AppShell() {
   const navigate = useNavigate()
   const match = useMatch('/groups/:groupId')
   const activeGroupId = match?.params.groupId ?? null
+  const activeGroup = groups.find(g => g.id === activeGroupId)
 
   const { userId, username } = getIdentity()
 
@@ -101,17 +103,33 @@ export default function AppShell() {
       .catch(() => toast.error('Failed to copy'))
   }
 
+  const navProps: NavProps = {
+    groups,
+    activeGroupId,
+    favouriteGroupId,
+    onToggleFavourite: handleToggleFavourite,
+    username,
+    canInvite: canInvite(me),
+    canManageUsers: me?.isAdmin ?? false,
+    onManageUsers: () => setShowManageUsers(true),
+    onNewGroup: () => setShowCreateGroup(true),
+    onLogout: handleLogout,
+    showInvitePanel,
+    onToggleInvitePanel: () => { setShowInvitePanel(v => !v); setInviteCode('') },
+    inviteCode,
+    onGenerateInvite: handleGenerateInvite,
+    onCopyInvite: handleCopyInvite,
+  }
+
   return (
-    <div className="flex h-screen bg-background text-foreground">
+    <div className="flex flex-col md:flex-row h-dvh bg-background text-foreground">
+      <header className="md:hidden flex flex-shrink-0 items-center gap-2 border-b border-border h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] pl-[calc(0.5rem+env(safe-area-inset-left))] pr-[calc(1rem+env(safe-area-inset-right))]">
+        <NavDrawer {...navProps} />
+        <span className="min-w-0 truncate font-bold text-lg">{activeGroup?.name ?? 'BillSplit'}</span>
+      </header>
+
       <Sidebar
-        groups={groups}
-        activeGroupId={activeGroupId}
-        favouriteGroupId={favouriteGroupId}
-        onToggleFavourite={handleToggleFavourite}
-        username={username}
-        canInvite={canInvite(me)}
-        canManageUsers={me?.isAdmin ?? false}
-        onManageUsers={() => setShowManageUsers(true)}
+        {...navProps}
         collapsed={collapsed}
         onToggle={() => setCollapsed(v => {
           const next = !v
@@ -119,16 +137,10 @@ export default function AppShell() {
           if (next) { setShowInvitePanel(false); setInviteCode('') }
           return next
         })}
-        onNewGroup={() => setShowCreateGroup(true)}
-        onLogout={handleLogout}
-        showInvitePanel={showInvitePanel}
-        onToggleInvitePanel={() => { setShowInvitePanel(v => !v); setInviteCode('') }}
-        inviteCode={inviteCode}
-        onGenerateInvite={handleGenerateInvite}
-        onCopyInvite={handleCopyInvite}
       />
 
-      <main className="flex-1 overflow-y-auto">
+      {/* The top bar covers the top inset below md, and the sidebar covers the left inset from md. */}
+      <main className="flex-1 min-w-0 overflow-y-auto pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] md:pt-[env(safe-area-inset-top)] md:pl-0">
         <Outlet
           context={{ reloadGroups, userId, favouriteGroupId, preferencesLoaded } satisfies ShellContext}
         />

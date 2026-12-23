@@ -1,4 +1,5 @@
 // frontend/src/components/Sidebar.tsx
+import { type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Sun, Moon, Monitor, Plus, ChevronLeft, ChevronRight, User, Star } from 'lucide-react'
 import { type Group } from '@/api'
@@ -8,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { groupInitial } from '@/components/sidebar-utils'
 
-interface SidebarProps {
+export interface NavProps {
   groups: Group[]
   activeGroupId: string | null
   favouriteGroupId: string
@@ -17,8 +18,6 @@ interface SidebarProps {
   canInvite: boolean
   canManageUsers: boolean
   onManageUsers: () => void
-  collapsed: boolean
-  onToggle: () => void
   onNewGroup: () => void
   onLogout: () => void
   showInvitePanel: boolean
@@ -28,7 +27,15 @@ interface SidebarProps {
   onCopyInvite: () => void
 }
 
-export default function Sidebar({
+interface NavContentProps extends NavProps {
+  collapsed?: boolean
+  /** The button at the end of the header: the collapse toggle or the drawer's close button. */
+  headerAction: ReactNode
+  onSelectGroup?: () => void
+}
+
+/** The navigation content, shared by the docked sidebar and the drawer. */
+export function NavContent({
   groups,
   activeGroupId,
   favouriteGroupId,
@@ -37,8 +44,9 @@ export default function Sidebar({
   canInvite,
   canManageUsers,
   onManageUsers,
-  collapsed,
-  onToggle,
+  collapsed = false,
+  headerAction,
+  onSelectGroup,
   onNewGroup,
   onLogout,
   showInvitePanel,
@@ -46,7 +54,7 @@ export default function Sidebar({
   inviteCode,
   onGenerateInvite,
   onCopyInvite,
-}: SidebarProps) {
+}: NavContentProps) {
   const { theme, setTheme } = useTheme()
 
   function cycleTheme() {
@@ -58,23 +66,11 @@ export default function Sidebar({
   const ThemeIcon = theme === 'light' ? Sun : theme === 'dark' ? Moon : Monitor
 
   return (
-    <aside
-      className={`flex-shrink-0 border-r border-border flex flex-col transition-all duration-200 ${
-        collapsed ? 'w-11' : 'w-56'
-      }`}
-    >
-      {/* Toggle + Logo */}
+    <>
+      {/* Logo + header action */}
       <div className={`flex items-center py-3 ${collapsed ? 'justify-center px-0' : 'justify-between px-4'}`}>
         {!collapsed && <span className="font-bold text-lg">BillSplit</span>}
-        <button
-          onClick={onToggle}
-          className="text-muted-foreground hover:text-foreground transition-colors p-1 rounded"
-          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          aria-expanded={!collapsed}
-          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-        >
-          {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
-        </button>
+        {headerAction}
       </div>
 
       {/* Groups list */}
@@ -90,6 +86,7 @@ export default function Sidebar({
             <Link
               key={g.id}
               to={`/groups/${g.id}`}
+              onClick={onSelectGroup}
               title={g.name}
               aria-label={g.name}
               className="flex items-center justify-center py-1 mx-1 my-0.5"
@@ -128,6 +125,7 @@ export default function Sidebar({
               </button>
               <Link
                 to={`/groups/${g.id}`}
+                onClick={onSelectGroup}
                 className="flex-1 min-w-0 flex items-center justify-between pl-1 pr-4 py-2"
               >
                 <span className="truncate">{g.name}</span>
@@ -156,7 +154,7 @@ export default function Sidebar({
         ) : (
           <button
             onClick={onNewGroup}
-            className="flex items-center gap-1 px-4 py-2 mx-2 mt-1 text-sm text-muted-foreground hover:text-foreground hover:bg-muted rounded-md w-full transition-colors"
+            className="flex items-center gap-1 px-4 py-2 mx-2 mt-1 text-sm text-muted-foreground hover:text-foreground hover:bg-muted rounded-md w-[calc(100%-1rem)] transition-colors"
           >
             <Plus className="h-3 w-3" />
             New group
@@ -255,6 +253,39 @@ export default function Sidebar({
           </button>
         </div>
       )}
+    </>
+  )
+}
+
+interface SidebarProps extends NavProps {
+  collapsed: boolean
+  onToggle: () => void
+}
+
+export default function Sidebar({ collapsed, onToggle, ...navProps }: SidebarProps) {
+  return (
+    <aside
+      className={`hidden md:flex flex-shrink-0 border-r border-border flex-col transition-all duration-200 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] ${
+        collapsed
+          ? 'w-[calc(2.75rem+env(safe-area-inset-left))]'
+          : 'w-[calc(14rem+env(safe-area-inset-left))]'
+      }`}
+    >
+      <NavContent
+        {...navProps}
+        collapsed={collapsed}
+        headerAction={
+          <button
+            onClick={onToggle}
+            className="text-muted-foreground hover:text-foreground transition-colors p-1 rounded"
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          >
+            {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+          </button>
+        }
+      />
     </aside>
   )
 }
