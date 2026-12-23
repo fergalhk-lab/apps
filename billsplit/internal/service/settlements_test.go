@@ -46,7 +46,7 @@ func TestAddSettlement_AppearsInListEvents(t *testing.T) {
 	invites := service.NewInviteService(st, zaptest.NewLogger(t))
 	groups := service.NewGroupService(st, zaptest.NewLogger(t))
 	settlements := service.NewSettlementService(st, zaptest.NewLogger(t))
-	expenses := service.NewExpenseService(st, zaptest.NewLogger(t))
+	expenses := service.NewExpenseService(st, testDedupLookback, zaptest.NewLogger(t))
 
 	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
 
