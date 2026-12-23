@@ -237,3 +237,34 @@ func TestSetAdmin_KeepsPermissions(t *testing.T) {
 		assert.Equal(t, tc.wantInvite, me.Permissions.Invite)
 	}
 }
+
+// Two admins remove the role from each other at the same time. Only one removal
+// must succeed, so that one admin remains.
+func TestSetAdmin_CrossedRemovalKeepsOneAdmin(t *testing.T) {
+	st := testutil.NewTestStore(t)
+	logger := zaptest.NewLogger(t)
+	s := usersTest{
+		auth:    service.NewAuthService(st, testutil.NewFakeGoogleVerifier(), "secret", testAuthExpiry, logger),
+		invites: service.NewInviteService(st, logger),
+		users:   service.NewUserService(st, logger),
+	}
+	ctx := context.Background()
+	aliceID := registerAdmin(t, s)
+	bobID := registerUsers(t, s.auth, s.invites, "bob")["bob"]
+	require.NoError(t, s.users.SetAdmin(ctx, aliceID, bobID, true))
+
+	// Bob removes the role of Alice between the read and the write of the call
+	// under test. The write then fails with a conflict.
+	racing := service.NewUserService(&beforeFirstWriteStore{Store: st, hook: func() {
+		require.NoError(t, s.users.SetAdmin(ctx, bobID, aliceID, false))
+	}}, logger)
+
+	require.ErrorIs(t, racing.SetAdmin(ctx, aliceID, bobID, false), service.ErrNotAdmin)
+
+	alice, err := s.users.Me(ctx, aliceID)
+	require.NoError(t, err)
+	assert.False(t, alice.IsAdmin)
+	bob, err := s.users.Me(ctx, bobID)
+	require.NoError(t, err)
+	assert.True(t, bob.IsAdmin)
+}
