@@ -1,13 +1,14 @@
 # .github/workflows/evals.yml
 #
 # Runs the billsplit expense image evals against the real DeepSeek and
-# TypeSafe APIs. Each run costs money and model output can change between
-# runs, so the job runs only on pull requests that have the `evals` label.
+# TypeSafe APIs. Each run costs money, so the workflow runs only for pull
+# requests that add, remove or change a file in the inference package.
 name: Evals
 
 on:
   pull_request:
-    types: [opened, reopened, synchronize, labeled]
+    paths:
+      - billsplit/internal/inference/**
 
 permissions:
   contents: read
@@ -19,14 +20,9 @@ concurrency:
 jobs:
   billsplit-expense-image:
     name: billsplit expense image
-    # The job needs the `evals` label. When the event is `labeled`, the job
-    # runs only if `evals` is the label that was added, so that an unrelated
-    # label does not start a paid run. Pull requests from forks do not get
-    # the secrets, so they do not run.
-    if: >-
-      contains(github.event.pull_request.labels.*.name, 'evals') &&
-      (github.event.action != 'labeled' || github.event.label.name == 'evals') &&
-      github.event.pull_request.head.repo.full_name == github.repository
+    # Pull requests from forks do not get the secrets, so the evals cannot
+    # run for them.
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
