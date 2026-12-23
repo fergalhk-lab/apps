@@ -3,14 +3,17 @@ package domain
 
 import (
 	"fmt"
-	"math"
+
+	"github.com/fergalhk-lab/apps/billsplit/internal/domain/money"
 )
 
-const splitEpsilon = 0.01
-
-// ValidateSplits checks that splits are valid: all keys are group members,
-// no values are negative, and the sum equals total within splitEpsilon.
-func ValidateSplits(total float64, splits map[string]float64, members []string) error {
+// ValidateSplits checks that splits are valid: total is positive, all keys are
+// group members, no values are negative, every value is in the currency of
+// total, and the sum equals total.
+func ValidateSplits(total money.Money, splits map[string]money.Money, members []string) error {
+	if total.Amount <= 0 {
+		return fmt.Errorf("total must be positive")
+	}
 	if len(splits) == 0 {
 		return fmt.Errorf("splits must not be empty")
 	}
@@ -20,19 +23,22 @@ func ValidateSplits(total float64, splits map[string]float64, members []string) 
 		memberSet[m] = struct{}{}
 	}
 
-	var sum float64
+	sum := money.New(0, total.Currency)
 	for user, amount := range splits {
 		if _, ok := memberSet[user]; !ok {
 			return fmt.Errorf("unknown member %q in splits", user)
 		}
-		if amount < 0 {
+		if amount.Amount < 0 {
 			return fmt.Errorf("split for %q must not be negative", user)
 		}
-		sum += amount
+		var err error
+		if sum, err = sum.Add(amount); err != nil {
+			return fmt.Errorf("split for %q: %w", user, err)
+		}
 	}
 
-	if math.Abs(sum-total) > splitEpsilon {
-		return fmt.Errorf("splits sum %.2f does not equal total %.2f", sum, total)
+	if sum != total {
+		return fmt.Errorf("splits sum %s does not equal total %s", sum, total)
 	}
 	return nil
 }

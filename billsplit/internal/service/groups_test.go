@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/fergalhk-lab/apps/billsplit/internal/domain"
+	"github.com/fergalhk-lab/apps/billsplit/internal/domain/money"
 	"github.com/fergalhk-lab/apps/billsplit/internal/service"
 	"github.com/fergalhk-lab/apps/billsplit/internal/store"
 	"github.com/fergalhk-lab/apps/billsplit/internal/testutil"
@@ -119,9 +120,9 @@ func TestGetGroup_IncludesSettlements(t *testing.T) {
 	require.NoError(t, err, "create group")
 
 	// alice pays 100, split evenly → alice net +50, bob net -50
-	_, err = expenses.AddExpense(ctx, gid, "alice", "Dinner", "alice", 100.0, map[string]float64{
-		"alice": 50.0,
-		"bob":   50.0,
+	_, err = expenses.AddExpense(ctx, gid, "alice", "Dinner", "alice", eur(10000), map[string]money.Money{
+		"alice": eur(5000),
+		"bob":   eur(5000),
 	}, nil)
 	require.NoError(t, err, "add expense")
 
@@ -131,7 +132,7 @@ func TestGetGroup_IncludesSettlements(t *testing.T) {
 	s := detail.Settlements[0]
 	assert.Equal(t, "bob", s.From, "unexpected settlement From: %+v", s)
 	assert.Equal(t, "alice", s.To, "unexpected settlement To: %+v", s)
-	assert.Equal(t, float64(50), s.Amount, "unexpected settlement Amount: %+v", s)
+	assert.Equal(t, eur(5000), s.Amount, "unexpected settlement Amount: %+v", s)
 }
 
 // TestListGroups_WarnsOnMissingGroup verifies that ListGroups emits a Warn log
@@ -200,9 +201,9 @@ func TestDeleteGroup_OutstandingBalances(t *testing.T) {
 	gid, err := groups.CreateGroup(ctx, "alice", "Trip", "EUR", []string{"bob"})
 	require.NoError(t, err)
 
-	_, err = expenses.AddExpense(ctx, gid, "alice", "Dinner", "alice", 100.0, map[string]float64{
-		"alice": 50.0,
-		"bob":   50.0,
+	_, err = expenses.AddExpense(ctx, gid, "alice", "Dinner", "alice", eur(10000), map[string]money.Money{
+		"alice": eur(5000),
+		"bob":   eur(5000),
 	}, nil)
 	require.NoError(t, err)
 
@@ -216,4 +217,57 @@ func TestDeleteGroup_NotFound(t *testing.T) {
 
 	err := groups.DeleteGroup(ctx, "nonexistent-id")
 	require.ErrorIs(t, err, store.ErrNotFound)
+}
+
+func TestLeaveGroup_OutstandingBalanceMessage(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	auth := service.NewAuthService(st, testutil.NewFakeGoogleVerifier(), "secret", testAuthExpiry, zaptest.NewLogger(t))
+	invites := service.NewInviteService(st, zaptest.NewLogger(t))
+	groups := service.NewGroupService(st, zaptest.NewLogger(t))
+	expenses := service.NewExpenseService(st, zaptest.NewLogger(t))
+	gid := registerAndCreateGroupIn(t, auth, invites, groups, "GBP")
+
+	gbp := func(n int64) money.Money { return money.New(n, "GBP") }
+	_, err := expenses.AddExpense(ctx, gid, "alice", "Dinner", "alice", gbp(2500), map[string]money.Money{
+		"alice": gbp(1250),
+		"bob":   gbp(1250),
+	}, nil)
+	require.NoError(t, err)
+
+	err = groups.LeaveGroup(ctx, gid, "alice")
+	require.ErrorContains(t, err, "GBP 12.50")
+}
+
+// A stored event in another currency makes balances uncomputable.
+func TestGroupWithMismatchedEventCurrency(t *testing.T) {
+	core, logs := observer.New(zapcore.WarnLevel)
+	st := newTestStore(t)
+	ctx := context.Background()
+	auth := service.NewAuthService(st, testutil.NewFakeGoogleVerifier(), "secret", testAuthExpiry, zaptest.NewLogger(t))
+	invites := service.NewInviteService(st, zaptest.NewLogger(t))
+	groups := service.NewGroupService(st, zap.New(core))
+	gid := registerAndCreateGroupIn(t, auth, invites, groups, "GBP")
+
+	data, err := json.Marshal(domain.Group{
+		Name:     "Trip",
+		Members:  []string{"alice", "bob"},
+		Currency: "GBP",
+		Events: []domain.Event{{
+			ID: "e1", Type: domain.EventTypeSettlement, From: "bob", To: "alice", Amount: eur(100),
+		}},
+	})
+	require.NoError(t, err)
+	require.NoError(t, st.ForceWriteObject(ctx, "groups/"+gid+".json", data))
+
+	list, err := groups.ListGroups(ctx, "alice")
+	require.NoError(t, err)
+	assert.Empty(t, list)
+	require.Equal(t, 1, logs.Len())
+	assert.Equal(t, gid, logs.All()[0].ContextMap()["group_id"])
+
+	_, err = groups.GetGroup(ctx, gid)
+	assert.ErrorIs(t, err, money.ErrCurrencyMismatch)
+	assert.ErrorIs(t, groups.LeaveGroup(ctx, gid, "alice"), money.ErrCurrencyMismatch)
+	assert.ErrorIs(t, groups.DeleteGroup(ctx, gid), money.ErrCurrencyMismatch)
 }

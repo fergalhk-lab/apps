@@ -1,61 +1,55 @@
 package fxrates_test
 
 import (
-	"math"
 	"testing"
 
+	"github.com/fergalhk-lab/apps/billsplit/internal/domain/money"
 	"github.com/fergalhk-lab/apps/billsplit/internal/fxrates"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestConvert_SameCurrency(t *testing.T) {
-	r := fxrates.Rates{
-		Base:  "USD",
-		Rates: map[string]float64{"USD": 1.0, "EUR": 0.867387},
-	}
-	got, err := r.Convert(100.0, "EUR", "EUR")
-	require.NoError(t, err)
-	require.Equal(t, 100.0, got)
+func testRates() *fxrates.Rates {
+	return &fxrates.Rates{Base: "USD", Rates: map[string]float64{"USD": 1, "EUR": 0.9, "JPY": 150.456, "KWD": 0.3071}}
 }
 
-func TestConvert_USDToEUR(t *testing.T) {
-	r := fxrates.Rates{
-		Base:  "USD",
-		Rates: map[string]float64{"USD": 1.0, "EUR": 0.867387},
+func TestConvert(t *testing.T) {
+	tests := []struct {
+		name string
+		in   money.Money
+		to   string
+		want money.Money
+	}{
+		{name: "same currency", in: money.New(1000, "USD"), to: "USD", want: money.New(1000, "USD")},
+		{name: "rounds to cents", in: money.New(10001, "USD"), to: "EUR", want: money.New(9001, "EUR")},
+		{name: "zero-decimal target", in: money.New(1000, "USD"), to: "JPY", want: money.New(1505, "JPY")},
+		{name: "three-decimal target", in: money.New(1000, "USD"), to: "KWD", want: money.New(3071, "KWD")},
+		{name: "cross rate", in: money.New(9000, "EUR"), to: "JPY", want: money.New(15046, "JPY")},
 	}
-	got, err := r.Convert(100.0, "USD", "EUR")
-	require.NoError(t, err)
-	// 100 USD at 0.867387 EUR/USD = 86.7387 EUR; allow for float64 rounding.
-	require.True(t, math.Abs(got-86.7387) <= 0.0001, "got %v, want ~86.7387", got)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := testRates().Convert(tc.in, tc.to)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
 }
 
-func TestConvert_CrossRate(t *testing.T) {
-	r := fxrates.Rates{
-		Base:  "USD",
-		Rates: map[string]float64{"USD": 1.0, "EUR": 0.867387, "GBP": 0.757571},
-	}
-	got, err := r.Convert(100.0, "EUR", "GBP")
-	require.NoError(t, err)
-	want := 100.0 / 0.867387 * 0.757571
-	require.Equal(t, want, got)
-}
+func TestConvert_Errors(t *testing.T) {
+	rates := testRates()
+	rates.Rates["ZZZ"] = 0
 
-func TestConvert_UnknownFromCurrency(t *testing.T) {
-	r := fxrates.Rates{
-		Base:  "USD",
-		Rates: map[string]float64{"USD": 1.0, "EUR": 0.867387},
+	tests := []struct {
+		name, from, to, wantErr string
+	}{
+		{name: "unknown from", from: "XYZ", to: "EUR", wantErr: "XYZ"},
+		{name: "unknown to", from: "EUR", to: "XYZ", wantErr: "XYZ"},
+		{name: "zero from-rate", from: "ZZZ", to: "EUR", wantErr: "ZZZ"},
 	}
-	_, err := r.Convert(100.0, "XYZ", "EUR")
-	require.Error(t, err, "expected error for unknown currency XYZ")
-	require.ErrorContains(t, err, "XYZ")
-}
-
-func TestConvert_UnknownToCurrency(t *testing.T) {
-	r := fxrates.Rates{
-		Base:  "USD",
-		Rates: map[string]float64{"USD": 1.0, "EUR": 0.867387},
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := rates.Convert(money.New(100, tc.from), tc.to)
+			require.ErrorContains(t, err, tc.wantErr)
+		})
 	}
-	_, err := r.Convert(100.0, "EUR", "XYZ")
-	require.Error(t, err, "expected error for unknown currency XYZ")
-	require.ErrorContains(t, err, "XYZ")
 }

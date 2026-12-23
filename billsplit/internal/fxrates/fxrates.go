@@ -3,6 +3,8 @@ package fxrates
 import (
 	"fmt"
 	"time"
+
+	"github.com/fergalhk-lab/apps/billsplit/internal/domain/money"
 )
 
 // S3Key is the object key used to store and retrieve exchange rates in S3.
@@ -16,22 +18,23 @@ type Rates struct {
 	ProviderUpdatedAt time.Time          `json:"providerUpdatedAt"`
 }
 
-// Convert converts amount from one currency to another using USD as the pivot.
-// Returns an error if either currency code is absent from the rates map.
-func (r *Rates) Convert(amount float64, from, to string) (float64, error) {
-	if from == to {
-		return amount, nil
+// Convert converts m to another currency using USD as the pivot, rounding to
+// the minor unit of the target currency. Returns an error if either currency
+// code is absent from the rates map.
+func (r *Rates) Convert(m money.Money, to string) (money.Money, error) {
+	if m.Currency == to {
+		return m, nil
 	}
-	fromRate, ok := r.Rates[from]
+	fromRate, ok := r.Rates[m.Currency]
 	if !ok {
-		return 0, fmt.Errorf("unknown currency: %s", from)
+		return money.Money{}, fmt.Errorf("unknown currency: %s", m.Currency)
 	}
 	if fromRate == 0 {
-		return 0, fmt.Errorf("invalid rate for currency %s: zero value", from)
+		return money.Money{}, fmt.Errorf("invalid rate for currency %s: zero value", m.Currency)
 	}
 	toRate, ok := r.Rates[to]
 	if !ok {
-		return 0, fmt.Errorf("unknown currency: %s", to)
+		return money.Money{}, fmt.Errorf("unknown currency: %s", to)
 	}
-	return amount / fromRate * toRate, nil
+	return money.FromFloat(m.Float()/fromRate*toRate, to)
 }

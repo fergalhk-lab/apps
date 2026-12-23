@@ -3,10 +3,13 @@ package handler
 
 import (
 	"errors"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/fergalhk-lab/apps/billsplit/internal/domain"
+	"github.com/fergalhk-lab/apps/billsplit/internal/domain/money"
 	"github.com/fergalhk-lab/apps/billsplit/internal/fxrates"
 	"github.com/fergalhk-lab/apps/billsplit/internal/middleware"
 	"github.com/fergalhk-lab/apps/billsplit/internal/service"
@@ -18,14 +21,17 @@ func addExpenseHandler(expenses *service.ExpenseService, groups *service.GroupSe
 	return func(w http.ResponseWriter, r *http.Request) {
 		groupID := r.PathValue("id")
 		var req struct {
-			Description string             `json:"description"`
-			Amount      float64            `json:"amount"`
-			Currency    string             `json:"currency"`
-			PaidBy      string             `json:"paidBy"`
-			Splits      map[string]float64 `json:"splits"`
+			Description string                 `json:"description"`
+			Amount      money.Money            `json:"amount"`
+			PaidBy      string                 `json:"paidBy"`
+			Splits      map[string]money.Money `json:"splits"`
 		}
 		if err := decodeJSON(r, &req); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid request body")
+			return
+		}
+		if err := req.Amount.Validate(); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 
@@ -39,40 +45,34 @@ func addExpenseHandler(expenses *service.ExpenseService, groups *service.GroupSe
 			writeError(w, http.StatusInternalServerError, "failed to read group")
 			return
 		}
-		groupCurrency := g.Currency
-
-		inputCurrency := req.Currency
-		if inputCurrency == "" {
-			inputCurrency = groupCurrency
+		// Checked before conversion, which would otherwise hide a bad sum by
+		// reallocating the converted total.
+		if err := domain.ValidateSplits(req.Amount, req.Splits, g.Members); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
 		}
 
 		amount := req.Amount
 		splits := req.Splits
-		var originalExpense *domain.OriginalExpense
-		if inputCurrency != groupCurrency {
+		var originalExpense *money.Money
+		if req.Amount.Currency != g.Currency {
 			rates, err := fxCache.Get(r.Context())
 			if err != nil {
 				logger.Error("exchange rates unavailable", zap.Error(err))
 				writeError(w, http.StatusServiceUnavailable, "exchange rates unavailable")
 				return
 			}
-			converted, err := rates.Convert(req.Amount, inputCurrency, groupCurrency)
+			amount, err = rates.Convert(req.Amount, g.Currency)
 			if err != nil {
 				writeError(w, http.StatusBadRequest, err.Error())
 				return
 			}
-			originalExpense = &domain.OriginalExpense{Currency: inputCurrency, Amount: req.Amount}
-			amount = converted
-			convertedSplits := make(map[string]float64, len(req.Splits))
-			for k, v := range req.Splits {
-				cs, err := rates.Convert(v, inputCurrency, groupCurrency)
-				if err != nil {
-					writeError(w, http.StatusBadRequest, err.Error())
-					return
-				}
-				convertedSplits[k] = cs
+			splits, err = allocateSplits(amount, req.Splits)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
 			}
-			splits = convertedSplits
+			originalExpense = &req.Amount
 		}
 
 		username := middleware.UsernameFromCtx(r)
@@ -83,6 +83,25 @@ func addExpenseHandler(expenses *service.ExpenseService, groups *service.GroupSe
 		}
 		writeJSON(w, http.StatusCreated, map[string]string{"id": eventID})
 	}
+}
+
+// allocateSplits divides total between the members of splits in proportion to
+// their shares, so that the results sum to total.
+func allocateSplits(total money.Money, splits map[string]money.Money) (map[string]money.Money, error) {
+	members := slices.Sorted(maps.Keys(splits))
+	weights := make([]float64, len(members))
+	for i, member := range members {
+		weights[i] = float64(splits[member].Amount)
+	}
+	parts, err := money.Allocate(total, weights)
+	if err != nil {
+		return nil, err
+	}
+	allocated := make(map[string]money.Money, len(members))
+	for i, member := range members {
+		allocated[member] = parts[i]
+	}
+	return allocated, nil
 }
 
 func listEventsHandler(expenses *service.ExpenseService, logger *zap.Logger) http.HandlerFunc {

@@ -1,7 +1,11 @@
 // billsplit/internal/domain/types.go
 package domain
 
-import "time"
+import (
+	"time"
+
+	"github.com/fergalhk-lab/apps/billsplit/internal/domain/money"
+)
 
 type User struct {
 	Username    string   `json:"username"`
@@ -37,25 +41,20 @@ const (
 	EventTypeSettlement EventType = "settlement"
 )
 
-// OriginalExpense records the pre-conversion currency and amount when an
-// expense was entered in a currency different from the group's base currency.
-type OriginalExpense struct {
-	Currency string  `json:"currency"`
-	Amount   float64 `json:"amount"`
-}
-
 type Event struct {
 	ID        string    `json:"id"`
 	Type      EventType `json:"type"`
 	CreatedAt time.Time `json:"createdAt"`
 	CreatedBy string    `json:"createdBy"`
 
-	// expense fields
-	Description     string             `json:"description,omitempty"`
-	Amount          float64            `json:"amount,omitempty"`
-	PaidBy          string             `json:"paidBy,omitempty"`
-	Splits          map[string]float64 `json:"splits,omitempty"`
-	OriginalExpense *OriginalExpense   `json:"originalExpense,omitempty"`
+	// expense fields; Amount is also used by settlements
+	Description string                 `json:"description,omitempty"`
+	Amount      money.Money            `json:"amount,omitzero"`
+	PaidBy      string                 `json:"paidBy,omitempty"`
+	Splits      map[string]money.Money `json:"splits,omitempty"`
+	// OriginalExpense is the pre-conversion amount of an expense entered in a
+	// currency other than the group's.
+	OriginalExpense *money.Money `json:"originalExpense,omitempty"`
 
 	// reversal fields
 	ReversedEventID string `json:"reversedEventId,omitempty"`
@@ -75,7 +74,7 @@ type Group struct {
 
 // Settlement represents a single payment that would resolve outstanding debts.
 type Settlement struct {
-	From   string  `json:"from"`
-	To     string  `json:"to"`
-	Amount float64 `json:"amount"`
+	From   string      `json:"from"`
+	To     string      `json:"to"`
+	Amount money.Money `json:"amount"`
 }

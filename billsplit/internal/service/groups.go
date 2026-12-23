@@ -6,9 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 
 	"github.com/fergalhk-lab/apps/billsplit/internal/domain"
+	"github.com/fergalhk-lab/apps/billsplit/internal/domain/money"
 	"github.com/fergalhk-lab/apps/billsplit/internal/store"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -19,19 +19,19 @@ var ErrDuplicateMembers = errors.New("duplicate members")
 var ErrOutstandingBalances = errors.New("group has outstanding balances")
 
 type GroupSummary struct {
-	ID         string  `json:"id"`
-	Name       string  `json:"name"`
-	Currency   string  `json:"currency"`
-	NetBalance float64 `json:"netBalance"`
+	ID         string      `json:"id"`
+	Name       string      `json:"name"`
+	Currency   string      `json:"currency"`
+	NetBalance money.Money `json:"netBalance"`
 }
 
 type GroupDetail struct {
-	ID          string              `json:"id"`
-	Name        string              `json:"name"`
-	Members     []string            `json:"members"`
-	Currency    string              `json:"currency"`
-	Balances    map[string]float64  `json:"balances"`
-	Settlements []domain.Settlement `json:"settlements"`
+	ID          string                 `json:"id"`
+	Name        string                 `json:"name"`
+	Members     []string               `json:"members"`
+	Currency    string                 `json:"currency"`
+	Balances    map[string]money.Money `json:"balances"`
+	Settlements []domain.Settlement    `json:"settlements"`
 }
 
 type GroupService struct {
@@ -128,7 +128,11 @@ func (gs *GroupService) ListGroups(ctx context.Context, username string) ([]Grou
 			gs.logger.Warn("group not found, skipping", zap.String("group_id", id))
 			continue
 		}
-		balances := domain.ComputeBalances(g)
+		balances, err := domain.ComputeBalances(g)
+		if err != nil {
+			gs.logger.Warn("cannot compute balances, skipping", zap.String("group_id", id), zap.Error(err))
+			continue
+		}
 		summaries = append(summaries, GroupSummary{
 			ID:         id,
 			Name:       g.Name,
@@ -144,7 +148,10 @@ func (gs *GroupService) GetGroup(ctx context.Context, groupID string) (*GroupDet
 	if err != nil {
 		return nil, err
 	}
-	balances := domain.ComputeBalances(g)
+	balances, err := domain.ComputeBalances(g)
+	if err != nil {
+		return nil, err
+	}
 	return &GroupDetail{
 		ID:          groupID,
 		Name:        g.Name,
@@ -161,9 +168,12 @@ func (gs *GroupService) LeaveGroup(ctx context.Context, groupID, username string
 	if err != nil {
 		return err
 	}
-	balances := domain.ComputeBalances(g)
-	if b := balances[username]; b != 0 {
-		return fmt.Errorf("cannot leave: outstanding balance of %.2f", b)
+	balances, err := domain.ComputeBalances(g)
+	if err != nil {
+		return err
+	}
+	if b := balances[username]; !b.IsZero() {
+		return fmt.Errorf("cannot leave: outstanding balance of %s", b)
 	}
 
 	// Remove groupID from user's record
@@ -186,8 +196,12 @@ func (gs *GroupService) DeleteGroup(ctx context.Context, groupID string) error {
 	if err != nil {
 		return err
 	}
-	for _, b := range domain.ComputeBalances(g) {
-		if math.Abs(b) > 1e-9 {
+	balances, err := domain.ComputeBalances(g)
+	if err != nil {
+		return err
+	}
+	for _, b := range balances {
+		if !b.IsZero() {
 			return ErrOutstandingBalances
 		}
 	}
