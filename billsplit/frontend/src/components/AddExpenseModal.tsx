@@ -210,7 +210,7 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
 
   return (
     <Dialog open onOpenChange={open => !open && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md max-h-[100dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Add expense</DialogTitle>
         </DialogHeader>

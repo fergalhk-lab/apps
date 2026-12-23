@@ -57,12 +57,12 @@ function lookFor(status: ScanStatus, dragging: boolean): Look {
       }
     case 'error':
       return {
-        container: 'border-destructive/50 bg-destructive/10',
+        container: 'border-destructive/50 bg-destructive/10 dark:border-red-400/50',
         Icon: TriangleAlert,
         iconClass: 'text-destructive dark:text-red-400',
         title: 'Could not read the image',
         body: status.message,
-        bodyClass: 'text-destructive dark:text-red-400',
+        bodyClass: 'text-red-700 dark:text-red-400',
         action: 'Try a different image',
       }
   }
@@ -73,12 +73,14 @@ export default function ScanReceiptCard({ status, onFile, onUnsupported }: Props
   const [dragging, setDragging] = useState(false)
   const reading = status.kind === 'reading'
   const { container, Icon, iconClass, title, body, bodyClass, action } = lookFor(status, dragging)
+  // A button hides its children from screen readers, so the result is announced from outside it.
+  const announced = lookFor(status, false)
 
   function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     // Cleared so that selecting the same file again fires another change event.
     e.target.value = ''
-    if (file) onFile(file)
+    if (file && !reading) onFile(file)
   }
 
   function handleDragOver(e: React.DragEvent) {
@@ -110,17 +112,25 @@ export default function ScanReceiptCard({ status, onFile, onUnsupported }: Props
         onDragLeave={() => setDragging(false)}
         onDrop={handleDrop}
         className={cn(
-          'flex w-full items-center gap-4 rounded-lg border-2 p-4 text-left ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 aria-disabled:cursor-default [&>*]:pointer-events-none',
+          'flex w-full items-center gap-4 rounded-lg border-2 p-4 text-left ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 aria-disabled:cursor-default [&:not([aria-disabled=true]):hover]:brightness-95 dark:[&:not([aria-disabled=true]):hover]:brightness-125 [&>*]:pointer-events-none',
           container,
         )}
       >
         <Icon aria-hidden className={cn('h-8 w-8 shrink-0', iconClass)} />
-        <span aria-live="polite" className="min-w-0 space-y-1">
+        <span className="min-w-0 space-y-1">
           <span className="block text-sm font-medium">{title}</span>
           <span className={cn('block text-sm text-muted-foreground', bodyClass)}>{body}</span>
           {action && <span className="block text-sm underline underline-offset-4">{action}</span>}
         </span>
       </button>
+      <span role="status" className="sr-only">
+        {status.kind !== 'idle' && (
+          <>
+            <span className="block">{announced.title}</span>
+            <span className="block">{announced.body}</span>
+          </>
+        )}
+      </span>
       <input
         ref={inputRef}
         type="file"
