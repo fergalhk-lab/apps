@@ -18,7 +18,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { applyInference, fileToJpegBase64, imageErrorMessage } from '@/lib/expenseImage'
+import ScanReceiptCard from '@/components/ScanReceiptCard'
+import {
+  applyInference,
+  fileToJpegBase64,
+  filledFields,
+  imageErrorMessage,
+  UNSUPPORTED_IMAGE_MESSAGE,
+  type ScanStatus,
+} from '@/lib/expenseImage'
 
 type SplitMode = 'equal' | 'shares' | 'fixed' | 'percentage'
 
@@ -87,9 +95,7 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
     () => Object.fromEntries(memberIds.map(id => [id, (100 / memberIds.length).toFixed(2)]))
   )
   const [error, setError] = useState('')
-  const [inferring, setInferring] = useState(false)
-  const [imageError, setImageError] = useState('')
-  const fileInput = useRef<HTMLInputElement>(null)
+  const [scanStatus, setScanStatus] = useState<ScanStatus>({ kind: 'idle' })
   const mounted = useRef(true)
   // The user can change the currency while an image is read.
   const currencyRef = useRef(currency)
@@ -101,6 +107,19 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
   useEffect(() => {
     mounted.current = true
     return () => { mounted.current = false }
+  }, [])
+
+  // A file dropped outside the scan card would make the browser open it and discard the form.
+  useEffect(() => {
+    const blockFileDrop = (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes('Files')) e.preventDefault()
+    }
+    window.addEventListener('dragover', blockFileDrop)
+    window.addEventListener('drop', blockFileDrop)
+    return () => {
+      window.removeEventListener('dragover', blockFileDrop)
+      window.removeEventListener('drop', blockFileDrop)
+    }
   }, [])
 
   useEffect(() => {
@@ -122,13 +141,13 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
   const percentageMismatch = splitMode === 'percentage' && amount && Math.abs(percentageSum - 100) > 0.01
 
   async function inferFromImage(file: File) {
-    setInferring(true)
+    setScanStatus({ kind: 'reading' })
     try {
       let image: string
       try {
         image = await fileToJpegBase64(file)
       } catch {
-        if (mounted.current) setImageError('This file is not a supported image.')
+        if (mounted.current) setScanStatus({ kind: 'error', message: UNSUPPORTED_IMAGE_MESSAGE })
         return
       }
       if (!mounted.current) return
@@ -136,7 +155,7 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
       const result = await api.inferExpenseImage(image)
       if (!mounted.current) return
       if (result.userError) {
-        setImageError(result.userError)
+        setScanStatus({ kind: 'error', message: result.userError })
         return
       }
       const patch = applyInference(
@@ -147,18 +166,15 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
       if (patch.amount !== undefined) setAmount(patch.amount)
       if (patch.currency !== undefined) setCurrency(patch.currency)
       if (patch.description !== undefined) setDescription(patch.description)
+      const fields = filledFields(patch)
+      if (fields.length === 0) {
+        setScanStatus({ kind: 'error', message: 'Could not read an amount from this image. Enter the expense manually.' })
+      } else {
+        setScanStatus({ kind: 'done', fields })
+      }
     } catch (err) {
-      if (mounted.current) setImageError(imageErrorMessage(err))
-    } finally {
-      if (mounted.current) setInferring(false)
+      if (mounted.current) setScanStatus({ kind: 'error', message: imageErrorMessage(err) })
     }
-  }
-
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    // Cleared so that selecting the same file again fires another change event.
-    e.target.value = ''
-    if (file) void inferFromImage(file)
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -194,27 +210,20 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
 
   return (
     <Dialog open onOpenChange={open => !open && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md max-h-[100dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Add expense</DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={inferring}
-              onClick={() => fileInput.current?.click()}
-            >
-              {inferring ? 'Reading image…' : 'Upload image'}
-            </Button>
-            <input
-              ref={fileInput}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={handleFileChange}
-            />
+          <ScanReceiptCard
+            status={scanStatus}
+            onFile={file => void inferFromImage(file)}
+            onUnsupported={() => setScanStatus({ kind: 'error', message: UNSUPPORTED_IMAGE_MESSAGE })}
+          />
+          <div className="flex items-center gap-2 text-xs uppercase tracking-wide text-muted-foreground">
+            <div className="h-px flex-1 bg-border" />
+            or enter the details
+            <div className="h-px flex-1 bg-border" />
           </div>
           <div className="space-y-2">
             <Label>Description</Label>
@@ -345,18 +354,6 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
             <Button type="submit">Add</Button>
           </div>
         </form>
-
-        <Dialog open={imageError !== ''} onOpenChange={open => !open && setImageError('')}>
-          <DialogContent className="sm:max-w-sm">
-            <DialogHeader>
-              <DialogTitle>Could not read image</DialogTitle>
-            </DialogHeader>
-            <p className="text-sm">{imageError}</p>
-            <div className="flex justify-end">
-              <Button type="button" onClick={() => setImageError('')}>OK</Button>
-            </div>
-          </DialogContent>
-        </Dialog>
       </DialogContent>
     </Dialog>
   )
