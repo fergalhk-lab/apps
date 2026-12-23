@@ -102,7 +102,7 @@ func (us *UserService) SetAdmin(ctx context.Context, actorID, targetID string, i
 		// Check the actor on each attempt. A concurrent write can remove the
 		// admin role of the actor.
 		actor := findUser(ud, actorID)
-		if actor < 0 || !ud.Users[actor].IsAdmin {
+		if actor < 0 || !capabilitiesOf(ud.Users[actor]).SetAdmin {
 			return nil, ErrNotAdmin
 		}
 		target := findUser(ud, targetID)
