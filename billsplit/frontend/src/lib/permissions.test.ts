@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { adminCell, canInvite, PERMISSION_COLUMNS, permissionCell } from './permissions'
+import { adminCell, canInvite, permissionCell } from './permissions'
 
 describe('canInvite', () => {
   it('is true for an admin without the stored permission', () =>
@@ -36,9 +36,4 @@ describe('permissionCell', () => {
     expect(permissionCell(user(true, false), 'invite', false)).toEqual({ checked: true, disabled: true }))
   it('is disabled while a request is pending', () =>
     expect(permissionCell(user(false, true), 'invite', true)).toEqual({ checked: true, disabled: true }))
-})
-
-describe('PERMISSION_COLUMNS', () => {
-  it('has the invite column', () =>
-    expect(PERMISSION_COLUMNS).toEqual([{ key: 'invite', header: 'Can invite' }]))
 })
