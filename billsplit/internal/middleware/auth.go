@@ -44,10 +44,29 @@ type PermissionCheck func(ctx context.Context, userID string) (bool, error)
 
 // RequirePermission lets a signed-in user through only if check allows it.
 func RequirePermission(auth *service.AuthService, check PermissionCheck, logger *zap.Logger, next http.Handler) http.Handler {
-	logger = logger.Named("middleware.permission")
+	allow := func(r *http.Request, userID string) (bool, error) {
+		return check(r.Context(), userID)
+	}
+	return requireAllowed(auth, allow, logger.Named("middleware.permission"), next)
+}
+
+// GroupAccessCheck reports whether the user can read and delete the group.
+type GroupAccessCheck func(ctx context.Context, userID, groupID string) (bool, error)
+
+// RequireGroupAccess lets a signed-in user through only if check allows
+// access to the group in the "id" path value.
+func RequireGroupAccess(auth *service.AuthService, check GroupAccessCheck, logger *zap.Logger, next http.Handler) http.Handler {
+	allow := func(r *http.Request, userID string) (bool, error) {
+		return check(r.Context(), userID, r.PathValue("id"))
+	}
+	return requireAllowed(auth, allow, logger.Named("middleware.groupaccess"), next)
+}
+
+// requireAllowed lets a signed-in user through only if allow returns true.
+func requireAllowed(auth *service.AuthService, allow func(r *http.Request, userID string) (bool, error), logger *zap.Logger, next http.Handler) http.Handler {
 	return RequireAuth(auth, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		userID := UserIDFromCtx(r)
-		allowed, err := check(r.Context(), userID)
+		allowed, err := allow(r, userID)
 		if err != nil {
 			logger.Error("permission check failed", zap.String("userID", userID), zap.Error(err))
 			WriteError(w, http.StatusInternalServerError, "permission check failed")

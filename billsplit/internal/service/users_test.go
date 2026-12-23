@@ -49,8 +49,40 @@ func TestMe_ReturnsProfile(t *testing.T) {
 		Username:    "alice",
 		IsAdmin:     true,
 		Permissions: domain.Permissions{},
+		Capabilities: service.Capabilities{
+			Invite:       true,
+			ManageUsers:  true,
+			SetAdmin:     true,
+			ManageFX:     true,
+			ManageGroups: true,
+		},
 		Preferences: service.UserPreferences{},
 	}, me)
+}
+
+func TestMe_Capabilities(t *testing.T) {
+	s := setupUsersTest(t)
+	ctx := context.Background()
+	adminID := registerAdmin(t, s)
+	ids := registerUsers(t, s.auth, s.invites, "bob", "carol")
+	_, err := s.users.SetPermissions(ctx, ids["bob"], domain.Permissions{Invite: true})
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name   string
+		userID string
+		want   service.Capabilities
+	}{
+		{"admin", adminID, service.Capabilities{Invite: true, ManageUsers: true, SetAdmin: true, ManageFX: true, ManageGroups: true}},
+		{"user with the invite permission", ids["bob"], service.Capabilities{Invite: true}},
+		{"user without permissions", ids["carol"], service.Capabilities{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			me, err := s.users.Me(ctx, tc.userID)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, me.Capabilities)
+		})
+	}
 }
 
 func TestMe_IncludesPreferences(t *testing.T) {

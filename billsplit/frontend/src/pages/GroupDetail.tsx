@@ -3,7 +3,7 @@ import { useParams, useOutletContext, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
 import { api, errorMessage, type Group, type GroupEvent, type Settlement } from '@/api'
-import { memberName } from '@/lib/members'
+import { isMember, memberName } from '@/lib/members'
 import { balanceClass, formatMoney, formatSigned } from '@/lib/money'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -156,6 +156,8 @@ function GroupPage({ groupId }: { groupId: string }) {
   if (!group) return <div className="p-4 sm:p-6 text-muted-foreground">Loading...</div>
 
   const nameOf = (id: string) => memberName(group.members, id)
+  // An admin can open a group without being a member, but only members can add to it.
+  const canWrite = isMember(group.members, userId)
   const byName = ([a]: [string, unknown], [b]: [string, unknown]) => nameOf(a).localeCompare(nameOf(b))
 
   // Rendered twice, with one copy shown at each width, so that the tab order follows the visual order.
@@ -181,10 +183,12 @@ function GroupPage({ groupId }: { groupId: string }) {
           <h1 className="text-2xl font-bold break-words">{group.name}</h1>
           <Badge variant="secondary" className="mt-1">{group.currency}</Badge>
         </div>
-        <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0">
-          <Button onClick={() => setShowExpense(true)}>+ Expense</Button>
-          <Button variant="outline" onClick={() => setSettlementModal({})}>+ Settle</Button>
-        </div>
+        {canWrite && (
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0">
+            <Button onClick={() => setShowExpense(true)}>+ Expense</Button>
+            <Button variant="outline" onClick={() => setSettlementModal({})}>+ Settle</Button>
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] xl:items-start xl:gap-8">
@@ -229,13 +233,15 @@ function GroupPage({ groupId }: { groupId: string }) {
                       <span className="whitespace-nowrap tabular-nums text-sm font-semibold">
                         {formatMoney(s.amount)}
                       </span>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setSettlementModal({ prefill: s })}
-                      >
-                        Pay
-                      </Button>
+                      {canWrite && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setSettlementModal({ prefill: s })}
+                        >
+                          Pay
+                        </Button>
+                      )}
                     </div>
                   </div>
                 ))}

@@ -165,3 +165,74 @@ func TestRequirePermission_NoCookie_Returns401(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, rr.Code)
 	assert.False(t, called)
 }
+
+// serveGroupAccess requests group g1. It uses a mux so that the "id" path
+// value has a value.
+func serveGroupAccess(t *testing.T, auth *service.AuthService, check middleware.GroupAccessCheck, next http.Handler, token string) *httptest.ResponseRecorder {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.Handle("GET /groups/{id}", middleware.RequireGroupAccess(auth, check, zaptest.NewLogger(t), next))
+	req := httptest.NewRequest(http.MethodGet, "/groups/g1", nil)
+	if token != "" {
+		req.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: token})
+	}
+	rr := httptest.NewRecorder()
+	mux.ServeHTTP(rr, req)
+	return rr
+}
+
+// assertGroupAccessBlocked requests group g1 as a signed-in user. It asserts
+// the error response and that the next handler does not run.
+func assertGroupAccessBlocked(t *testing.T, check middleware.GroupAccessCheck, wantStatus int, wantBody string) {
+	t.Helper()
+	auth, sess := setupAuth(t)
+	called := false
+	next := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true })
+
+	rr := serveGroupAccess(t, auth, check, next, sess.Token)
+
+	assert.Equal(t, wantStatus, rr.Code)
+	assert.JSONEq(t, wantBody, rr.Body.String())
+	assert.False(t, called)
+}
+
+func TestRequireGroupAccess_Allowed_Passes(t *testing.T) {
+	auth, sess := setupAuth(t)
+	var gotUserID, gotGroupID string
+	check := func(_ context.Context, userID, groupID string) (bool, error) {
+		gotUserID, gotGroupID = userID, groupID
+		return true, nil
+	}
+
+	rr := serveGroupAccess(t, auth, check, okHandler(), sess.Token)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+	assert.Equal(t, sess.Claims.UserID, gotUserID)
+	assert.Equal(t, "g1", gotGroupID)
+}
+
+func TestRequireGroupAccess_Denied_Returns403(t *testing.T) {
+	check := func(context.Context, string, string) (bool, error) { return false, nil }
+
+	assertGroupAccessBlocked(t, check, http.StatusForbidden, `{"error":"permission denied"}`)
+}
+
+func TestRequireGroupAccess_CheckError_Returns500(t *testing.T) {
+	check := func(context.Context, string, string) (bool, error) { return false, errors.New("boom") }
+
+	assertGroupAccessBlocked(t, check, http.StatusInternalServerError, `{"error":"permission check failed"}`)
+}
+
+func TestRequireGroupAccess_NoCookie_Returns401(t *testing.T) {
+	auth, _ := setupAuth(t)
+	called := false
+	check := func(context.Context, string, string) (bool, error) {
+		called = true
+		return true, nil
+	}
+
+	rr := serveGroupAccess(t, auth, check, okHandler(), "")
+
+	assert.Equal(t, http.StatusUnauthorized, rr.Code)
+	assert.False(t, called)
+}

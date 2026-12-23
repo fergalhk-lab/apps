@@ -2,11 +2,14 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/fergalhk-lab/apps/billsplit/internal/domain"
@@ -30,6 +33,14 @@ type GroupSummary struct {
 	Name       string      `json:"name"`
 	Currency   string      `json:"currency"`
 	NetBalance money.Money `json:"netBalance"`
+}
+
+// AdminGroupSummary is one row of the admin list of groups.
+type AdminGroupSummary struct {
+	ID       string          `json:"id"`
+	Name     string          `json:"name"`
+	Currency string          `json:"currency"`
+	Members  []domain.Member `json:"members"`
 }
 
 type GroupDetail struct {
@@ -109,8 +120,47 @@ func (gs *GroupService) CreateGroup(ctx context.Context, creatorID, name, curren
 	return groupID, nil
 }
 
-// listGroupsConcurrency limits how many groups ListGroups reads at once.
+// listGroupsConcurrency limits how many groups a list operation reads at once.
 const listGroupsConcurrency = 8
+
+// collectGroups calls build for each group ID, some at the same time. It returns
+// the results in the order of groupIDs and omits each group for which build
+// returns false. The result is never nil.
+func collectGroups[T any](groupIDs []string, build func(id string) (T, bool)) []T {
+	// Each goroutine writes only its own slot, so the order of groupIDs is kept.
+	// A nil slot marks a group that was skipped.
+	found := make([]*T, len(groupIDs))
+	var eg errgroup.Group
+	eg.SetLimit(listGroupsConcurrency)
+	for i, id := range groupIDs {
+		eg.Go(func() error {
+			if v, ok := build(id); ok {
+				found[i] = &v
+			}
+			return nil
+		})
+	}
+	_ = eg.Wait() // The goroutines never return an error.
+
+	results := make([]T, 0, len(groupIDs))
+	for _, v := range found {
+		if v != nil {
+			results = append(results, *v)
+		}
+	}
+	return results
+}
+
+// readListedGroup reads one group of a list. It logs a warning and returns false
+// when it cannot read the group.
+func (gs *GroupService) readListedGroup(ctx context.Context, groupID string) (domain.Group, bool) {
+	g, err := readGroup(ctx, gs.store, groupID)
+	if err != nil {
+		gs.logger.Warn("cannot read group, skipping", zap.String("group_id", groupID), zap.Error(err))
+		return domain.Group{}, false
+	}
+	return g, true
+}
 
 func (gs *GroupService) ListGroups(ctx context.Context, userID string) ([]GroupSummary, error) {
 	ud, err := readUsers(ctx, gs.store)
@@ -126,40 +176,59 @@ func (gs *GroupService) ListGroups(ctx context.Context, userID string) ([]GroupS
 		groupIDs = ud.Users[i].GroupIDs
 	}
 
-	// Each goroutine writes only its own slot, so the order of groupIDs is kept.
-	// A nil slot marks a group that was skipped.
-	found := make([]*GroupSummary, len(groupIDs))
-	var eg errgroup.Group
-	eg.SetLimit(listGroupsConcurrency)
-	for i, id := range groupIDs {
-		eg.Go(func() error {
-			g, err := readGroup(ctx, gs.store, id)
-			if err != nil {
-				gs.logger.Warn("cannot read group, skipping", zap.String("group_id", id), zap.Error(err))
-				return nil
-			}
-			balances, err := domain.ComputeBalances(g)
-			if err != nil {
-				gs.logger.Warn("cannot compute balances, skipping", zap.String("group_id", id), zap.Error(err))
-				return nil
-			}
-			found[i] = &GroupSummary{
-				ID:         id,
-				Name:       g.Name,
-				Currency:   g.Currency,
-				NetBalance: balances[userID],
-			}
-			return nil
-		})
-	}
-	_ = eg.Wait() // The goroutines never return an error.
+	return collectGroups(groupIDs, func(id string) (GroupSummary, bool) {
+		g, ok := gs.readListedGroup(ctx, id)
+		if !ok {
+			return GroupSummary{}, false
+		}
+		balances, err := domain.ComputeBalances(g)
+		if err != nil {
+			gs.logger.Warn("cannot compute balances, skipping", zap.String("group_id", id), zap.Error(err))
+			return GroupSummary{}, false
+		}
+		return GroupSummary{
+			ID:         id,
+			Name:       g.Name,
+			Currency:   g.Currency,
+			NetBalance: balances[userID],
+		}, true
+	}), nil
+}
 
-	summaries := make([]GroupSummary, 0, len(groupIDs))
-	for _, s := range found {
-		if s != nil {
-			summaries = append(summaries, *s)
+// ListAllGroups returns each group that one user or more belongs to, sorted by
+// name without case and then by ID. The result is never nil when err is nil.
+func (gs *GroupService) ListAllGroups(ctx context.Context) ([]AdminGroupSummary, error) {
+	ud, err := readUsers(ctx, gs.store)
+	if errors.Is(err, store.ErrNotFound) {
+		return []AdminGroupSummary{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	members := make(map[string][]domain.Member)
+	for _, u := range ud.Users {
+		for _, id := range u.GroupIDs {
+			members[id] = append(members[id], domain.Member{ID: u.ID, Username: u.Username})
 		}
 	}
+
+	summaries := collectGroups(slices.Collect(maps.Keys(members)), func(id string) (AdminGroupSummary, bool) {
+		g, ok := gs.readListedGroup(ctx, id)
+		if !ok {
+			return AdminGroupSummary{}, false
+		}
+		slices.SortFunc(members[id], func(a, b domain.Member) int {
+			return strings.Compare(a.Username, b.Username)
+		})
+		return AdminGroupSummary{ID: id, Name: g.Name, Currency: g.Currency, Members: members[id]}, true
+	})
+	slices.SortFunc(summaries, func(a, b AdminGroupSummary) int {
+		return cmp.Or(
+			strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)),
+			strings.Compare(a.ID, b.ID),
+		)
+	})
 	return summaries, nil
 }
 

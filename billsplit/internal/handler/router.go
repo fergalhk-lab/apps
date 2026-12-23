@@ -46,7 +46,7 @@ func NewRouter(svc Services, logger *zap.Logger, secureCookie bool, googleClient
 	// Groups
 	mux.Handle("POST /api/groups", middleware.RequireAuth(svc.Auth, http.HandlerFunc(createGroupHandler(svc.Groups, logger))))
 	mux.Handle("GET /api/groups", middleware.RequireAuth(svc.Auth, http.HandlerFunc(listGroupsHandler(svc.Groups, logger))))
-	mux.Handle("GET /api/groups/{id}", middleware.RequireAuth(svc.Auth, http.HandlerFunc(getGroupHandler(svc.Groups, logger))))
+	mux.Handle("GET /api/groups/{id}", middleware.RequireGroupAccess(svc.Auth, svc.AuthZ.AccessGroup, logger, http.HandlerFunc(getGroupHandler(svc.Groups, logger))))
 
 	// Currencies
 	mux.Handle("GET /api/currencies", middleware.RequireAuth(svc.Auth, http.HandlerFunc(currenciesHandler(svc.FXRates, logger))))
@@ -54,9 +54,12 @@ func NewRouter(svc Services, logger *zap.Logger, secureCookie bool, googleClient
 	// FX admin
 	mux.Handle("GET /api/admin/fxrates", middleware.RequirePermission(svc.Auth, svc.AuthZ.ManageFX, logger, http.HandlerFunc(fxAdminHandler(svc.FXRates, logger))))
 
+	// Group admin
+	mux.Handle("GET /api/admin/groups", middleware.RequirePermission(svc.Auth, svc.AuthZ.ManageGroups, logger, http.HandlerFunc(listAllGroupsHandler(svc.Groups, logger))))
+
 	// Expenses
 	mux.Handle("POST /api/groups/{id}/expenses", middleware.RequireAuth(svc.Auth, http.HandlerFunc(addExpenseHandler(svc.Expenses, svc.Groups, svc.FXRates, logger))))
-	mux.Handle("GET /api/groups/{id}/expenses", middleware.RequireAuth(svc.Auth, http.HandlerFunc(listEventsHandler(svc.Expenses, logger))))
+	mux.Handle("GET /api/groups/{id}/expenses", middleware.RequireGroupAccess(svc.Auth, svc.AuthZ.AccessGroup, logger, http.HandlerFunc(listEventsHandler(svc.Expenses, logger))))
 	mux.Handle("DELETE /api/groups/{id}/expenses/{eventId}", middleware.RequireAuth(svc.Auth, http.HandlerFunc(cancelExpenseHandler(svc.Expenses))))
 
 	// Inference
@@ -69,7 +72,7 @@ func NewRouter(svc Services, logger *zap.Logger, secureCookie bool, googleClient
 	mux.Handle("DELETE /api/groups/{id}/members/{userId}", middleware.RequireAuth(svc.Auth, http.HandlerFunc(leaveGroupHandler(svc.Groups))))
 
 	// Delete group
-	mux.Handle("DELETE /api/groups/{id}", middleware.RequireAuth(svc.Auth, http.HandlerFunc(deleteGroupHandler(svc.Groups, logger))))
+	mux.Handle("DELETE /api/groups/{id}", middleware.RequireGroupAccess(svc.Auth, svc.AuthZ.AccessGroup, logger, http.HandlerFunc(deleteGroupHandler(svc.Groups, logger))))
 
 	// Invites
 	mux.Handle("POST /api/invites", middleware.RequirePermission(svc.Auth, svc.AuthZ.Invite, logger, http.HandlerFunc(generateInviteHandler(svc.Invites, logger))))

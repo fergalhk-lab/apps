@@ -192,13 +192,17 @@ func TestSetPermissions_EmptyObjectClears(t *testing.T) {
 
 func TestMe_ReturnsProfile(t *testing.T) {
 	router := newPermissionsTestRouter(t)
-	admin, _ := loginAs(t, router, "admin")
+	admin, adminID := loginAs(t, router, "admin")
 	bob, bobID := loginAs(t, router, "bob")
 	setInvitePermission(t, router, admin, bobID, true)
 
 	rr := serve(router, http.MethodGet, "/api/me", "", bob)
 	assert.Equal(t, http.StatusOK, rr.Code)
-	assert.JSONEq(t, `{"id":"`+bobID+`","username":"bob","isAdmin":false,"permissions":{"invite":true},"preferences":{"favouriteGroupID":""}}`, rr.Body.String())
+	assert.JSONEq(t, `{"id":"`+bobID+`","username":"bob","isAdmin":false,"permissions":{"invite":true},"capabilities":{"invite":true,"manageUsers":false,"setAdmin":false,"manageFX":false,"manageGroups":false},"preferences":{"favouriteGroupID":""}}`, rr.Body.String())
+
+	rr = serve(router, http.MethodGet, "/api/me", "", admin)
+	assert.Equal(t, http.StatusOK, rr.Code)
+	assert.JSONEq(t, `{"id":"`+adminID+`","username":"admin","isAdmin":true,"permissions":{"invite":false},"capabilities":{"invite":true,"manageUsers":true,"setAdmin":true,"manageFX":true,"manageGroups":true},"preferences":{"favouriteGroupID":""}}`, rr.Body.String())
 }
 
 func TestMe_RequiresAuth(t *testing.T) {

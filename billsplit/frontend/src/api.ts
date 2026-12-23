@@ -107,11 +107,21 @@ export type UserSummary = { id: string; username: string; isAdmin: boolean; perm
 
 export type UserPreferences = { favouriteGroupID: string }
 
+// The actions that the current user can take. The server decides them.
+export type Capabilities = {
+  invite: boolean
+  manageUsers: boolean
+  setAdmin: boolean
+  manageFX: boolean
+  manageGroups: boolean
+}
+
 export type Me = {
   id: string
   username: string
   isAdmin: boolean
   permissions: Permissions
+  capabilities: Capabilities
   preferences: UserPreferences
 }
 
@@ -127,6 +137,8 @@ export type FXAdminResponse = {
   providerUpdatedAt: string
   syncedAt: string | null
 }
+
+export type AdminGroup = { id: string; name: string; currency: string; members: Member[] }
 
 export type ExpenseImageInference = {
   amount?: string
@@ -214,6 +226,8 @@ export const api = {
   getCurrencies: () => request<CurrenciesResponse>('GET', '/currencies'),
 
   getFXAdmin: () => request<FXAdminResponse>('GET', '/admin/fxrates'),
+
+  getAllGroups: () => request<AdminGroup[]>('GET', '/admin/groups'),
 
   setPreferences: (prefs: UserPreferences) => request<UserPreferences>('PUT', '/preferences', prefs),
 
