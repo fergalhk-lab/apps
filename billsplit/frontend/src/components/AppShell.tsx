@@ -2,10 +2,12 @@
 import { useEffect, useState } from 'react'
 import { Outlet, useMatch, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import { api, getIdentity, type Group } from '@/api'
+import { api, getIdentity, type Group, type Me } from '@/api'
 import { disableGoogleAutoSelect } from '@/lib/googleIdentity'
+import { canInvite } from '@/lib/permissions'
 import Sidebar from '@/components/Sidebar'
 import CreateGroupDialog from '@/components/CreateGroupDialog'
+import ManageUsersDialog from '@/components/ManageUsersDialog'
 
 export type ShellContext = {
   reloadGroups: () => void
@@ -16,11 +18,12 @@ export type ShellContext = {
 
 export default function AppShell() {
   const [groups, setGroups] = useState<Group[]>([])
+  const [me, setMe] = useState<Me | null>(null)
   const [favouriteGroupId, setFavouriteGroupId] = useState('')
   const [preferencesLoaded, setPreferencesLoaded] = useState(false)
   const [showCreateGroup, setShowCreateGroup] = useState(false)
+  const [showManageUsers, setShowManageUsers] = useState(false)
   const [showInvitePanel, setShowInvitePanel] = useState(false)
-  const [inviteIsAdmin, setInviteIsAdmin] = useState(false)
   const [inviteCode, setInviteCode] = useState('')
   const [collapsed, setCollapsed] = useState(
     () => localStorage.getItem('sidebar-collapsed') === 'true'
@@ -40,12 +43,13 @@ export default function AppShell() {
     }
   }
 
-  async function loadPreferences() {
+  async function loadMe() {
     try {
-      const me = await api.getMe()
-      setFavouriteGroupId(me.preferences.favouriteGroupID)
+      const res = await api.getMe()
+      setMe(res)
+      setFavouriteGroupId(res.preferences.favouriteGroupID)
     } catch {
-      // The favourite is optional, so keep the current state without a toast.
+      // The favourite and the permissions are optional, so keep the current state without a toast.
     } finally {
       setPreferencesLoaded(true)
     }
@@ -54,7 +58,7 @@ export default function AppShell() {
   // The server clears the favourite on delete and leave, so reload it with the groups.
   function reloadGroups() {
     loadGroups()
-    loadPreferences()
+    loadMe()
   }
 
   useEffect(() => {
@@ -105,7 +109,9 @@ export default function AppShell() {
         favouriteGroupId={favouriteGroupId}
         onToggleFavourite={handleToggleFavourite}
         username={username}
-        isAdmin={false}
+        canInvite={canInvite(me)}
+        canManageUsers={me?.isAdmin ?? false}
+        onManageUsers={() => setShowManageUsers(true)}
         collapsed={collapsed}
         onToggle={() => setCollapsed(v => {
           const next = !v
@@ -117,8 +123,6 @@ export default function AppShell() {
         onLogout={handleLogout}
         showInvitePanel={showInvitePanel}
         onToggleInvitePanel={() => { setShowInvitePanel(v => !v); setInviteCode('') }}
-        inviteIsAdmin={inviteIsAdmin}
-        onSetInviteIsAdmin={setInviteIsAdmin}
         inviteCode={inviteCode}
         onGenerateInvite={handleGenerateInvite}
         onCopyInvite={handleCopyInvite}
@@ -141,6 +145,8 @@ export default function AppShell() {
           }}
         />
       )}
+
+      {showManageUsers && <ManageUsersDialog onClose={() => setShowManageUsers(false)} />}
     </div>
   )
 }
