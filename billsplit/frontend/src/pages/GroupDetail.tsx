@@ -133,7 +133,8 @@ function GroupPage({ groupId }: { groupId: string }) {
   async function handleDeleteGroup() {
     try {
       await api.deleteGroup(groupId)
-      reloadGroups()
+      // Wait, so that the group index does not list the deleted group.
+      await reloadGroups()
       // The user can leave the page before the response arrives. Do not move them again.
       if (!mounted.current) return
       toast.success('Group deleted')
@@ -187,7 +188,7 @@ function GroupPage({ groupId }: { groupId: string }) {
       </div>
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] xl:items-start xl:gap-8">
-        {/* Left column. The negative margin and the padding keep focus rings inside the scroll box. */}
+        {/* Left column. The negative margin and the padding keep focus rings inside the scroll box. The 2.5rem is two times the `top-5` offset. */}
         <div className="space-y-6 xl:sticky xl:top-5 xl:-m-1 xl:max-h-[calc(100dvh-2.5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] xl:overflow-y-auto xl:p-1">
           {/* Balances */}
           <Card>
@@ -252,14 +253,19 @@ function GroupPage({ groupId }: { groupId: string }) {
             <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider">History</h2>
 
             {events.length === 0 && (
-              <p
-                role={eventsStatus === 'failed' ? 'alert' : undefined}
-                className="text-sm text-muted-foreground py-4 text-center"
-              >
-                {eventsStatus === 'loading' && 'Loading...'}
-                {eventsStatus === 'loaded' && 'No transactions yet.'}
-                {eventsStatus === 'failed' && 'Could not load the history.'}
-              </p>
+              <div className="space-y-3 py-4 text-center">
+                <p
+                  role={eventsStatus === 'failed' ? 'alert' : undefined}
+                  className="text-sm text-muted-foreground"
+                >
+                  {eventsStatus === 'loading' && 'Loading...'}
+                  {eventsStatus === 'loaded' && 'No transactions yet.'}
+                  {eventsStatus === 'failed' && 'Could not load the history.'}
+                </p>
+                {eventsStatus === 'failed' && (
+                  <Button variant="outline" onClick={() => loadEvents(offset)}>Try again</Button>
+                )}
+              </div>
             )}
 
             {events.map(e => {

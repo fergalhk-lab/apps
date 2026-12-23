@@ -160,7 +160,7 @@ export default function CreateGroupDialog({ currentUserId, onClose, onCreated }:
                       onClick={() => toggleMember(u)}
                       aria-pressed={selected}
                       className={`w-full flex items-center gap-2 px-3 py-2 text-sm text-left transition-colors coarse:min-h-11 ${
-                        selected ? 'bg-primary/10 text-primary' : 'hover:bg-muted'
+                        selected ? 'bg-primary/[0.04] text-primary font-medium ring-1 ring-inset ring-primary/30' : 'hover:bg-muted'
                       }`}
                     >
                       <span className="flex w-4 shrink-0 justify-center">

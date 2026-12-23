@@ -1,5 +1,5 @@
 // frontend/src/components/AppShell.tsx
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Outlet, useMatch, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api, getIdentity, type Group, type Me } from '@/api'
@@ -11,7 +11,8 @@ import CreateGroupDialog from '@/components/CreateGroupDialog'
 import ManageUsersDialog from '@/components/ManageUsersDialog'
 
 export type ShellContext = {
-  reloadGroups: () => void
+  /** Settles when the group load completes or fails. */
+  reloadGroups: () => Promise<void>
   userId: string
   favouriteGroupId: string
   preferencesLoaded: boolean
@@ -44,12 +45,19 @@ export default function AppShell() {
 
   const { userId, username } = getIdentity()
 
+  // A response can arrive after the response to a newer request.
+  const latestGroupsRequest = useRef(0)
+
   async function loadGroups() {
+    const request = ++latestGroupsRequest.current
+    const isOutdated = () => request !== latestGroupsRequest.current
     try {
       const list = await api.getGroups()
+      if (isOutdated()) return
       setGroups(list ?? [])
       setGroupsLoadFailed(false)
     } catch (err) {
+      if (isOutdated()) return
       setGroupsLoadFailed(true)
       toast.error(err instanceof Error ? err.message : 'Failed to load groups')
     } finally {
@@ -71,8 +79,9 @@ export default function AppShell() {
 
   // The server clears the favourite on delete and leave, so reload it with the groups.
   function reloadGroups() {
-    loadGroups()
+    const groupsLoad = loadGroups()
     loadMe()
+    return groupsLoad
   }
 
   useEffect(() => {

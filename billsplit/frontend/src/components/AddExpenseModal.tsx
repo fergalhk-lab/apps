@@ -111,7 +111,7 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
   )
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
-  const id = useId()
+  const formId = useId()
   const [scanStatus, setScanStatus] = useState<ScanStatus>({ kind: 'idle' })
   const mounted = useRef(true)
   // The user can change the currency while an image is read.
@@ -251,9 +251,9 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
               <div className="h-px flex-1 bg-border" />
             </div>
             <div className="space-y-2">
-              <Label htmlFor={`${id}-description`}>Description</Label>
+              <Label htmlFor={`${formId}-description`}>Description</Label>
               <Input
-                id={`${id}-description`}
+                id={`${formId}-description`}
                 placeholder="Description"
                 value={description}
                 onChange={e => setDescription(e.target.value)}
@@ -261,10 +261,10 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor={`${id}-amount`}>Amount</Label>
+              <Label htmlFor={`${formId}-amount`}>Amount</Label>
               <div className="flex gap-2">
                 <Input
-                  id={`${id}-amount`}
+                  id={`${formId}-amount`}
                   type="number"
                   inputMode="decimal"
                   step="any"
@@ -287,18 +287,18 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
               </div>
             </div>
             <div className="space-y-2">
-              <Label htmlFor={`${id}-paid-by`}>Paid by</Label>
+              <Label htmlFor={`${formId}-paid-by`}>Paid by</Label>
               <Select value={paidBy} onValueChange={setPaidBy}>
-                <SelectTrigger id={`${id}-paid-by`}><SelectValue /></SelectTrigger>
+                <SelectTrigger id={`${formId}-paid-by`}><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {group.members.map(m => <SelectItem key={m.id} value={m.id}>{m.username}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
             <div className="space-y-2">
-              <Label htmlFor={`${id}-split`}>Split</Label>
+              <Label htmlFor={`${formId}-split`}>Split</Label>
               <Select value={splitMode} onValueChange={v => setSplitMode(v as SplitMode)}>
-                <SelectTrigger id={`${id}-split`}><SelectValue /></SelectTrigger>
+                <SelectTrigger id={`${formId}-split`}><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="equal">Equal split</SelectItem>
                   <SelectItem value="shares">By shares</SelectItem>
@@ -311,9 +311,9 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
 
             {splitMode === 'single' && (
               <div className="space-y-2">
-                <Label htmlFor={`${id}-owed-by`}>Owed by</Label>
+                <Label htmlFor={`${formId}-owed-by`}>Owed by</Label>
                 <Select value={owedBy} onValueChange={setOwedBy}>
-                  <SelectTrigger id={`${id}-owed-by`}><SelectValue /></SelectTrigger>
+                  <SelectTrigger id={`${formId}-owed-by`}><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {group.members.map(m => <SelectItem key={m.id} value={m.id}>{m.username}</SelectItem>)}
                   </SelectContent>
@@ -325,9 +325,9 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
               <div role="group" aria-label="Shares" className="space-y-2">
                 {group.members.map(m => (
                   <div key={m.id} className="flex items-center gap-3">
-                    <Label htmlFor={`${id}-member-${m.id}`} className="w-24 truncate">{m.username}</Label>
+                    <Label htmlFor={`${formId}-member-${m.id}`} className="w-24 truncate">{m.username}</Label>
                     <Input
-                      id={`${id}-member-${m.id}`}
+                      id={`${formId}-member-${m.id}`}
                       type="number"
                       step="0.1"
                       min="0"
@@ -344,10 +344,10 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
               <div role="group" aria-label="Percentages" className="space-y-2">
                 {group.members.map(m => (
                   <div key={m.id} className="flex items-center gap-3">
-                    <Label htmlFor={`${id}-member-${m.id}`} className="w-24 truncate">{m.username}</Label>
+                    <Label htmlFor={`${formId}-member-${m.id}`} className="w-24 truncate">{m.username}</Label>
                     <div className="flex items-center gap-1">
                       <Input
-                        id={`${id}-member-${m.id}`}
+                        id={`${formId}-member-${m.id}`}
                         type="number"
                         step="0.01"
                         min="0"
@@ -372,9 +372,9 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
               <div role="group" aria-label="Fixed amounts" className="space-y-2">
                 {group.members.map(m => (
                   <div key={m.id} className="flex items-center gap-3">
-                    <Label htmlFor={`${id}-member-${m.id}`} className="w-24 truncate">{m.username}</Label>
+                    <Label htmlFor={`${formId}-member-${m.id}`} className="w-24 truncate">{m.username}</Label>
                     <Input
-                      id={`${id}-member-${m.id}`}
+                      id={`${formId}-member-${m.id}`}
                       type="number"
                       inputMode="decimal"
                       step="any"
