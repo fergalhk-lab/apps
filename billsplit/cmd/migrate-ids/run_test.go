@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/fergalhk-lab/apps/billsplit/internal/domain"
+	"github.com/fergalhk-lab/apps/billsplit/internal/domain/money"
 	"github.com/fergalhk-lab/apps/billsplit/internal/service"
 	"github.com/fergalhk-lab/apps/billsplit/internal/store"
 	"github.com/fergalhk-lab/apps/billsplit/internal/testutil"
@@ -201,6 +202,22 @@ func TestRun_CorruptGroupWritesNoData(t *testing.T) {
 	assert.Equal(t, group, raw(t, client, bucket, "groups/g1.json"))
 }
 
+// A group that migrate-money did not convert still has decimal amounts.
+func TestRun_UnconvertedMoneyWritesNoData(t *testing.T) {
+	client, bucket := setup(t)
+	put(t, client, bucket, "groups/zzz.json", []byte(`{"name":"Old","currency":"EUR","members":["alice","bob"],
+		"events":[{"id":"e1","type":"expense","createdBy":"alice","paidBy":"alice","amount":10.5,"splits":{"alice":4.5,"bob":6}}]}`))
+	users := raw(t, client, bucket, "users.json")
+	group := raw(t, client, bucket, "groups/g1.json")
+
+	err := run(context.Background(), client, bucket, testOptions(), io.Discard)
+
+	require.ErrorContains(t, err, "groups/zzz.json")
+	assert.Equal(t, users, raw(t, client, bucket, "users.json"))
+	assert.Equal(t, group, raw(t, client, bucket, "groups/g1.json"))
+	assert.Empty(t, keys(t, client, bucket, "backups/"))
+}
+
 func TestRun_ResumeUsesStoredIDMap(t *testing.T) {
 	client, bucket := setup(t)
 	stored := map[string]string{"alice": "fixed-a", "bob": "fixed-b"}
@@ -240,7 +257,7 @@ func TestRun_ResumeWithoutIDMapFails(t *testing.T) {
 // The app services must be able to use the data that run writes.
 func TestRun_MigratedDataWorksWithServices(t *testing.T) {
 	ctx := context.Background()
-	client, bucket := testutil.NewTestS3(t)
+	client, bucket := testutil.NewTestS3Client(t)
 	put(t, client, bucket, "users.json", domain.UsersData{Users: []domain.User{
 		{Username: "alice", GoogleSub: "sub-alice", GroupIDs: []string{"g1"}},
 		{Username: "bob", GoogleSub: "sub-bob", GroupIDs: []string{"g1"}},
@@ -248,8 +265,8 @@ func TestRun_MigratedDataWorksWithServices(t *testing.T) {
 	put(t, client, bucket, "groups/g1.json", domain.Group{
 		Name: "Trip", Currency: "EUR", Members: []string{"alice", "bob"},
 		Events: []domain.Event{
-			{ID: "e1", Type: domain.EventTypeExpense, CreatedBy: "alice", PaidBy: "alice", Amount: 10,
-				Splits: map[string]float64{"alice": 4, "bob": 6}},
+			{ID: "e1", Type: domain.EventTypeExpense, CreatedBy: "alice", PaidBy: "alice", Amount: eur(1000),
+				Splits: map[string]money.Money{"alice": eur(400), "bob": eur(600)}},
 		},
 	})
 
@@ -276,18 +293,18 @@ func TestRun_MigratedDataWorksWithServices(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, list, 1)
 	assert.Equal(t, "g1", list[0].ID)
-	assert.InDelta(t, 6, list[0].NetBalance, 1e-9)
+	assert.Equal(t, eur(600), list[0].NetBalance)
 
 	detail, err := groups.GetGroup(ctx, "g1")
 	require.NoError(t, err)
 	assert.Equal(t, []domain.Member{{ID: aliceID, Username: "alice"}, {ID: bobID, Username: "bob"}}, detail.Members)
-	assert.InDeltaMapValues(t, map[string]float64{aliceID: 6, bobID: -6}, detail.Balances, 1e-9)
+	assert.Equal(t, map[string]money.Money{aliceID: eur(600), bobID: eur(-600)}, detail.Balances)
 
-	_, err = expenses.AddExpense(ctx, "g1", bobID, "Taxi", bobID, 6, map[string]float64{aliceID: 6}, nil)
+	_, err = expenses.AddExpense(ctx, "g1", bobID, "Taxi", bobID, eur(600), map[string]money.Money{aliceID: eur(600)}, nil)
 	require.NoError(t, err)
 
 	detail, err = groups.GetGroup(ctx, "g1")
 	require.NoError(t, err)
-	assert.InDeltaMapValues(t, map[string]float64{aliceID: 0, bobID: 0}, detail.Balances, 1e-9)
+	assert.Equal(t, map[string]money.Money{aliceID: eur(0), bobID: eur(0)}, detail.Balances)
 	require.NoError(t, groups.DeleteGroup(ctx, "g1"))
 }

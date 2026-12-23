@@ -4,20 +4,23 @@ import (
 	"testing"
 
 	"github.com/fergalhk-lab/apps/billsplit/internal/domain"
+	"github.com/fergalhk-lab/apps/billsplit/internal/domain/money"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 var idMap = map[string]string{"alice": "id-a", "bob": "id-b"}
 
+func eur(n int64) money.Money { return money.New(n, "EUR") }
+
 func sampleGroup() domain.Group {
 	return domain.Group{
 		Name: "Trip", Currency: "EUR", Members: []string{"alice", "bob"},
 		Events: []domain.Event{
-			{ID: "e1", Type: domain.EventTypeExpense, CreatedBy: "alice", PaidBy: "bob", Amount: 10,
-				Splits: map[string]float64{"alice": 4, "bob": 6}},
+			{ID: "e1", Type: domain.EventTypeExpense, CreatedBy: "alice", PaidBy: "bob", Amount: eur(1000),
+				Splits: map[string]money.Money{"alice": eur(400), "bob": eur(600)}},
 			{ID: "e2", Type: domain.EventTypeReversal, CreatedBy: "bob", ReversedEventID: "e1"},
-			{ID: "e3", Type: domain.EventTypeSettlement, CreatedBy: "alice", From: "alice", To: "bob", Amount: 3},
+			{ID: "e3", Type: domain.EventTypeSettlement, CreatedBy: "alice", From: "alice", To: "bob", Amount: eur(300)},
 		},
 	}
 }
@@ -29,13 +32,19 @@ func TestMigrateGroup_RewritesAllUserReferences(t *testing.T) {
 	assert.Equal(t, []string{"id-a", "id-b"}, got.Members)
 	assert.Equal(t, "id-a", got.Events[0].CreatedBy)
 	assert.Equal(t, "id-b", got.Events[0].PaidBy)
-	assert.Equal(t, map[string]float64{"id-a": 4, "id-b": 6}, got.Events[0].Splits)
+	assert.Equal(t, map[string]money.Money{"id-a": eur(400), "id-b": eur(600)}, got.Events[0].Splits)
 	assert.Equal(t, "id-b", got.Events[1].CreatedBy)
 	assert.Equal(t, "e1", got.Events[1].ReversedEventID)
 	assert.Empty(t, got.Events[1].PaidBy)
 	assert.Equal(t, "id-a", got.Events[2].From)
 	assert.Equal(t, "id-b", got.Events[2].To)
-	assert.Equal(t, domain.ComputeBalances(got)["id-a"], domain.ComputeBalances(sampleGroup())["alice"])
+
+	before, err := domain.ComputeBalances(sampleGroup())
+	require.NoError(t, err)
+	after, err := domain.ComputeBalances(got)
+	require.NoError(t, err)
+	assert.Equal(t, before["alice"], after["id-a"])
+	assert.Equal(t, before["bob"], after["id-b"])
 }
 
 func TestMigrateGroup_IsIdempotent(t *testing.T) {
@@ -48,7 +57,7 @@ func TestMigrateGroup_IsIdempotent(t *testing.T) {
 
 func TestMigrateGroup_UnknownUser(t *testing.T) {
 	g := sampleGroup()
-	g.Events[0].Splits = map[string]float64{"alice": 4, "carol": 6}
+	g.Events[0].Splits = map[string]money.Money{"alice": eur(400), "carol": eur(600)}
 	_, err := migrateGroup(g, idMap)
 	require.ErrorContains(t, err, `unknown user "carol"`)
 }
@@ -84,7 +93,7 @@ func TestMigrateUsers_SetsIDsAndKeepsOtherFields(t *testing.T) {
 
 func TestMigrateGroup_CollidingSplitKeys(t *testing.T) {
 	g := sampleGroup()
-	g.Events[0].Splits = map[string]float64{"alice": 4, "id-a": 6}
+	g.Events[0].Splits = map[string]money.Money{"alice": eur(400), "id-a": eur(600)}
 	_, err := migrateGroup(g, idMap)
 	require.ErrorContains(t, err, "duplicate split key")
 }

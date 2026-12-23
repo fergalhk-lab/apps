@@ -14,6 +14,8 @@ A simple app to split expenses between groups of two or more people.
 Use these steps to move the stored data from username keys to user ID keys.
 Do the steps in this order.
 Run `migrate-ids` from the new image, because the old image does not contain it.
+Do the money migration first. `migrate-ids` reads amounts in the new format, and it stops with an error before it writes if `migrate-money` did not convert an object.
+The two migrations can use one app stop: run `migrate-money`, then `migrate-ids`, then deploy the new version.
 
 1. Run `migrate-ids -dry-run` and read the output. The dry run writes nothing, so the app can run during this step.
 2. Stop the app.

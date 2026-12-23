@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/fergalhk-lab/apps/billsplit/internal/domain"
+	"github.com/fergalhk-lab/apps/billsplit/internal/domain/money"
 )
 
 // assignIDs returns a username to user ID map. A user keeps the ID it already
@@ -69,7 +70,7 @@ func migrateGroup(g domain.Group, idMap map[string]string) (domain.Group, error)
 		e.From = lookup(e.From)
 		e.To = lookup(e.To)
 		if e.Splits != nil {
-			splits := make(map[string]float64, len(e.Splits))
+			splits := make(map[string]money.Money, len(e.Splits))
 			for user, amount := range e.Splits {
 				id := lookup(user)
 				if _, ok := splits[id]; ok && err == nil {
