@@ -30,8 +30,7 @@ func meHandler(users *service.UserService, logger *zap.Logger) http.HandlerFunc 
 func setPermissionsHandler(users *service.UserService, logger *zap.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req domain.Permissions
-		if err := decodeJSON(r, &req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request body")
+		if !decodeOrBadRequest(w, r, &req) {
 			return
 		}
 		permissions, err := users.SetPermissions(r.Context(), r.PathValue("id"), req)

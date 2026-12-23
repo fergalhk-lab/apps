@@ -10,7 +10,6 @@ import (
 	"github.com/fergalhk-lab/apps/billsplit/internal/store"
 	"github.com/fergalhk-lab/apps/billsplit/internal/testutil"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/zap/zaptest"
 )
 
 // fakeStore is a minimal in-memory store.Store for testing — no S3 container needed.
@@ -47,7 +46,7 @@ func TestCache_FetchesOnFirstCall(t *testing.T) {
 		}),
 	}}
 
-	c := fxrates.NewCache(fs, zaptest.NewLogger(t))
+	c := fxrates.NewCache(fs)
 	rates, err := c.Get(context.Background())
 	require.NoError(t, err)
 	require.Equal(t, "USD", rates.Base)
@@ -63,7 +62,7 @@ func TestCache_ReturnsCachedOnSubsequentCall(t *testing.T) {
 		}),
 	}}
 
-	c := fxrates.NewCache(fs, zaptest.NewLogger(t))
+	c := fxrates.NewCache(fs)
 	first, _ := c.Get(context.Background())
 	second, err := c.Get(context.Background())
 	require.NoError(t, err)
@@ -74,7 +73,7 @@ func TestCache_ReturnsCachedOnSubsequentCall(t *testing.T) {
 func TestCache_ErrorWhenRatesAbsent(t *testing.T) {
 	fs := &fakeStore{objects: map[string][]byte{}} // no fxrates key stored
 
-	c := fxrates.NewCache(fs, zaptest.NewLogger(t))
+	c := fxrates.NewCache(fs)
 	_, err := c.Get(context.Background())
 	require.Error(t, err)
 }
@@ -86,7 +85,7 @@ func TestCache_ReadFresh_ReturnsNewFileWhileGetStaysCached(t *testing.T) {
 	require.NoError(t, st.ForceWriteObject(ctx, fxrates.S3Key, marshalRates(t, fxrates.Rates{
 		Base: "USD", Rates: map[string]float64{"USD": 1, "EUR": 0.9},
 	})))
-	c := fxrates.NewCache(st, zaptest.NewLogger(t))
+	c := fxrates.NewCache(st)
 	_, err := c.Get(ctx) // fills the cache
 	require.NoError(t, err)
 
@@ -105,7 +104,7 @@ func TestCache_ReadFresh_ReturnsNewFileWhileGetStaysCached(t *testing.T) {
 }
 
 func TestCache_ReadFresh_MissingFile(t *testing.T) {
-	c := fxrates.NewCache(testutil.NewTestStore(t), zaptest.NewLogger(t))
+	c := fxrates.NewCache(testutil.NewTestStore(t))
 	_, err := c.ReadFresh(context.Background())
 	require.ErrorIs(t, err, store.ErrNotFound)
 }

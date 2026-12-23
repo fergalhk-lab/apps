@@ -1,7 +1,7 @@
 // frontend/src/pages/Register.tsx
 import { useState } from 'react'
 import { useNavigate, useLocation, Navigate, Link } from 'react-router-dom'
-import { api } from '@/api'
+import { api, errorMessage } from '@/api'
 import { authPage } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -28,7 +28,7 @@ export default function Register() {
       await api.register(credential!, username, inviteCode)
       navigate('/')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Registration failed')
+      setError(errorMessage(err, 'Registration failed'))
     } finally {
       setPending(false)
     }

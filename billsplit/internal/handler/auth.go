@@ -37,8 +37,7 @@ func googleLoginHandler(auth *service.AuthService, logger *zap.Logger, secureCoo
 		var req struct {
 			Credential string `json:"credential"`
 		}
-		if err := decodeJSON(r, &req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request body")
+		if !decodeOrBadRequest(w, r, &req) {
 			return
 		}
 		sess, err := auth.LoginWithGoogle(r.Context(), req.Credential)
@@ -66,8 +65,7 @@ func authRegisterHandler(auth *service.AuthService, logger *zap.Logger, secureCo
 			Username   string `json:"username"`
 			InviteCode string `json:"inviteCode"`
 		}
-		if err := decodeJSON(r, &req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request body")
+		if !decodeOrBadRequest(w, r, &req) {
 			return
 		}
 		sess, err := auth.RegisterWithGoogle(r.Context(), req.Credential, req.Username, req.InviteCode)

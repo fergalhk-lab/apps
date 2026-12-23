@@ -265,9 +265,9 @@ func TestGoogle_EmptySubIsInvalidToken(t *testing.T) {
 }
 
 func TestLoginWithGoogle_UserWithoutIDFails(t *testing.T) {
-	auth, _ := newAuthAndInviteServices(t)
+	auth, _, _, st := newGoogleAuth(t)
 	ctx := context.Background()
-	require.NoError(t, auth.Store().ForceWriteObject(ctx, "users.json",
+	require.NoError(t, st.ForceWriteObject(ctx, "users.json",
 		[]byte(`{"users":[{"username":"alice","googleSub":"sub-alice"}]}`)))
 
 	_, err := auth.LoginWithGoogle(ctx, "alice")

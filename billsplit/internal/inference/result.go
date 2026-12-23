@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
+
+	"github.com/fergalhk-lab/apps/billsplit/internal/domain/money"
 )
 
 // GenericUserError is shown when the model output cannot be used.
@@ -15,10 +17,7 @@ const (
 	maxUserErrorRunes = 200
 )
 
-var (
-	amountPattern   = regexp.MustCompile(`^\d+(\.\d{1,2})?$`)
-	currencyPattern = regexp.MustCompile(`^[A-Z]{3}$`)
-)
+var amountPattern = regexp.MustCompile(`^\d+(\.\d{1,2})?$`)
 
 // Result is the expense read from an image. It holds either Amount (with
 // optional Currency and Title) or UserError, never both.
@@ -94,7 +93,7 @@ func normaliseAmount(raw json.RawMessage) (string, bool) {
 
 func normaliseCurrency(currency string) string {
 	currency = strings.ToUpper(strings.TrimSpace(currency))
-	if !currencyPattern.MatchString(currency) {
+	if !money.ValidCurrency(currency) {
 		return ""
 	}
 	return currency

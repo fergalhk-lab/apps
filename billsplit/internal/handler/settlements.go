@@ -17,8 +17,7 @@ func addSettlementHandler(settlements *service.SettlementService) http.HandlerFu
 			To     string      `json:"to"`
 			Amount money.Money `json:"amount"`
 		}
-		if err := decodeJSON(r, &req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request body")
+		if !decodeOrBadRequest(w, r, &req) {
 			return
 		}
 		if err := req.Amount.Validate(); err != nil {

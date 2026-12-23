@@ -19,7 +19,7 @@ func TestAuthZInvite(t *testing.T) {
 	auth := service.NewAuthService(st, testutil.NewFakeGoogleVerifier(), "secret", testAuthExpiry, logger)
 	invites := service.NewInviteService(st, logger)
 	users := service.NewUserService(st, logger)
-	authz := service.NewAuthZService(st, logger)
+	authz := service.NewAuthZService(st)
 	ctx := context.Background()
 
 	code, err := invites.GenerateInvite(ctx, true)
@@ -49,7 +49,7 @@ func TestAuthZInvite(t *testing.T) {
 }
 
 func TestAuthZInvite_EmptyStore(t *testing.T) {
-	authz := service.NewAuthZService(newTestStore(t), zaptest.NewLogger(t))
+	authz := service.NewAuthZService(newTestStore(t))
 
 	got, err := authz.Invite(context.Background(), "x")
 	require.NoError(t, err)
@@ -61,7 +61,7 @@ func TestAuthZInvite_RecordWithoutPermissionsField(t *testing.T) {
 	ctx := context.Background()
 	require.NoError(t, st.ForceWriteObject(ctx, "users.json",
 		[]byte(`{"users":[{"id":"u1","username":"old","groupIds":[],"isAdmin":false}],"invites":[]}`)))
-	authz := service.NewAuthZService(st, zaptest.NewLogger(t))
+	authz := service.NewAuthZService(st)
 
 	got, err := authz.Invite(ctx, "u1")
 	require.NoError(t, err)
@@ -72,7 +72,7 @@ func TestAuthZInvite_CorruptData(t *testing.T) {
 	st := newTestStore(t)
 	ctx := context.Background()
 	require.NoError(t, st.ForceWriteObject(ctx, "users.json", []byte(`{`)))
-	authz := service.NewAuthZService(st, zaptest.NewLogger(t))
+	authz := service.NewAuthZService(st)
 
 	_, err := authz.Invite(ctx, "u1")
 	require.Error(t, err)
@@ -84,7 +84,7 @@ func TestAuthZManageUsers(t *testing.T) {
 	auth := service.NewAuthService(st, testutil.NewFakeGoogleVerifier(), "secret", testAuthExpiry, logger)
 	invites := service.NewInviteService(st, logger)
 	users := service.NewUserService(st, logger)
-	authz := service.NewAuthZService(st, logger)
+	authz := service.NewAuthZService(st)
 	ctx := context.Background()
 
 	code, err := invites.GenerateInvite(ctx, true)
@@ -114,7 +114,7 @@ func TestAuthZManageUsers(t *testing.T) {
 }
 
 func TestAuthZManageUsers_EmptyStore(t *testing.T) {
-	authz := service.NewAuthZService(newTestStore(t), zaptest.NewLogger(t))
+	authz := service.NewAuthZService(newTestStore(t))
 
 	got, err := authz.ManageUsers(context.Background(), "x")
 	require.NoError(t, err)
@@ -125,7 +125,7 @@ func TestAuthZManageUsers_CorruptData(t *testing.T) {
 	st := newTestStore(t)
 	ctx := context.Background()
 	require.NoError(t, st.ForceWriteObject(ctx, "users.json", []byte(`{`)))
-	authz := service.NewAuthZService(st, zaptest.NewLogger(t))
+	authz := service.NewAuthZService(st)
 
 	_, err := authz.ManageUsers(ctx, "u1")
 	require.Error(t, err)
@@ -137,7 +137,7 @@ func TestAuthZManageFX(t *testing.T) {
 	auth := service.NewAuthService(st, testutil.NewFakeGoogleVerifier(), "secret", testAuthExpiry, logger)
 	invites := service.NewInviteService(st, logger)
 	users := service.NewUserService(st, logger)
-	authz := service.NewAuthZService(st, logger)
+	authz := service.NewAuthZService(st)
 	ctx := context.Background()
 
 	code, err := invites.GenerateInvite(ctx, true)
@@ -167,7 +167,7 @@ func TestAuthZManageFX(t *testing.T) {
 }
 
 func TestAuthZManageFX_EmptyStore(t *testing.T) {
-	authz := service.NewAuthZService(newTestStore(t), zaptest.NewLogger(t))
+	authz := service.NewAuthZService(newTestStore(t))
 
 	got, err := authz.ManageFX(context.Background(), "x")
 	require.NoError(t, err)

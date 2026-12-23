@@ -18,22 +18,15 @@ func createGroupHandler(groups *service.GroupService, logger *zap.Logger) http.H
 			Currency string   `json:"currency"`
 			Members  []string `json:"members"`
 		}
-		if err := decodeJSON(r, &req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request body")
+		if !decodeOrBadRequest(w, r, &req) {
 			return
 		}
 		userID := middleware.UserIDFromCtx(r)
 		id, err := groups.CreateGroup(r.Context(), userID, req.Name, req.Currency, req.Members)
 		if err != nil {
-			if errors.Is(err, service.ErrUnknownMembers) {
-				writeError(w, http.StatusBadRequest, err.Error())
-				return
-			}
-			if errors.Is(err, service.ErrDuplicateMembers) {
-				writeError(w, http.StatusBadRequest, err.Error())
-				return
-			}
-			if errors.Is(err, service.ErrInvalidCurrency) {
+			if errors.Is(err, service.ErrUnknownMembers) ||
+				errors.Is(err, service.ErrDuplicateMembers) ||
+				errors.Is(err, service.ErrInvalidCurrency) {
 				writeError(w, http.StatusBadRequest, err.Error())
 				return
 			}

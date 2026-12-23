@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Outlet, useMatch, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import { api, getIdentity, type Group, type Me } from '@/api'
+import { api, errorMessage, getIdentity, type Group, type Me } from '@/api'
 import { disableGoogleAutoSelect } from '@/lib/googleIdentity'
 import { canInvite } from '@/lib/permissions'
 import Sidebar, { type NavProps } from '@/components/Sidebar'
@@ -12,8 +12,10 @@ import ManageUsersDialog from '@/components/ManageUsersDialog'
 import FXAdminDialog from '@/components/FXAdminDialog'
 
 export type ShellContext = {
-  /** Settles when the group load completes or fails. */
+  /** Reloads the groups and the user's own record. Settles when the group load completes or fails. */
   reloadGroups: () => Promise<void>
+  /** Reloads the groups only. Use it after a change that cannot affect the user's own record. */
+  reloadGroupsOnly: () => Promise<void>
   userId: string
   favouriteGroupId: string
   preferencesLoaded: boolean
@@ -61,7 +63,7 @@ export default function AppShell() {
     } catch (err) {
       if (isOutdated()) return
       setGroupsLoadFailed(true)
-      toast.error(err instanceof Error ? err.message : 'Failed to load groups')
+      toast.error(errorMessage(err, 'Failed to load groups'))
     } finally {
       setGroupsLoaded(true)
     }
@@ -98,7 +100,7 @@ export default function AppShell() {
       })
       setFavouriteGroupId(prefs.favouriteGroupID)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to set favourite group')
+      toast.error(errorMessage(err, 'Failed to set favourite group'))
     }
   }
 
@@ -116,7 +118,7 @@ export default function AppShell() {
       const res = await api.generateInvite()
       setInviteCode(res.code)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to generate invite')
+      toast.error(errorMessage(err, 'Failed to generate invite'))
     }
   }
 
@@ -173,6 +175,7 @@ export default function AppShell() {
         <Outlet
           context={{
             reloadGroups,
+            reloadGroupsOnly: loadGroups,
             userId,
             favouriteGroupId,
             preferencesLoaded,

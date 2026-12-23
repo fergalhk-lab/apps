@@ -27,12 +27,26 @@ export function getIdentity(): { userId: string; username: string } {
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+/** A response from the server with an error status. */
+export class ApiError extends Error {
+  status: number
 
+  constructor(message: string, status: number) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
+/** The message of a thrown value, or `fallback` if the value is not an Error. */
+export function errorMessage(err: unknown, fallback: string): string {
+  return err instanceof Error ? err.message : fallback
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(BASE + path, {
     method,
-    headers,
+    headers: { 'Content-Type': 'application/json' },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
 
@@ -43,7 +57,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       clearIdentity()
       window.location.href = '/login'
     }
-    throw Object.assign(new Error(data.error || 'Request failed'), { status: res.status })
+    throw new ApiError(data.error || 'Request failed', res.status)
   }
   return data as T
 }
@@ -122,7 +136,7 @@ export type ExpenseImageInference = {
 }
 
 export type GoogleLoginResult =
-  | { kind: 'signedIn'; userId: string; username: string }
+  | { kind: 'signedIn' }
   | { kind: 'notRegistered' }
 
 export const api = {
@@ -137,24 +151,19 @@ export const api = {
     if (res.status === 403) return { kind: 'notRegistered' }
     const data = await res.json()
     if (!res.ok) {
-      throw Object.assign(new Error(data.error || 'Request failed'), { status: res.status })
+      throw new ApiError(data.error || 'Request failed', res.status)
     }
     storeIdentity(data.id, data.username)
-    return { kind: 'signedIn', userId: data.id, username: data.username }
+    return { kind: 'signedIn' }
   },
 
-  register: async (
-    credential: string,
-    username: string,
-    inviteCode: string,
-  ): Promise<{ userId: string; username: string }> => {
+  register: async (credential: string, username: string, inviteCode: string): Promise<void> => {
     const res = await request<{ id: string; username: string }>('POST', '/auth/register', {
       credential,
       username,
       inviteCode,
     })
     storeIdentity(res.id, res.username)
-    return { userId: res.id, username: res.username }
   },
 
   logout: async (): Promise<void> => {
@@ -176,7 +185,7 @@ export const api = {
 
   getGroup: (id: string) => request<Group>('GET', `/groups/${id}`),
 
-  getExpenses: (groupId: string, limit = 20, offset = 0) =>
+  getExpenses: (groupId: string, limit: number, offset: number) =>
     request<EventsResponse>('GET', `/groups/${groupId}/expenses?limit=${limit}&offset=${offset}`),
 
   addExpense: (groupId: string, payload: {

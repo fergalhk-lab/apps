@@ -53,14 +53,14 @@ func newTestRouterWithFXRates(t *testing.T, rates map[string]float64) (http.Hand
 	require.NoError(t, err)
 	require.NoError(t, st.ForceWriteObject(ctx, fxrates.S3Key, raw))
 
-	fxCache := fxrates.NewCache(st, zaptest.NewLogger(t))
+	fxCache := fxrates.NewCache(st)
 	svc := handler.Services{
 		Auth:        auth,
 		Groups:      groups,
 		Expenses:    service.NewExpenseService(st, time.Hour, zaptest.NewLogger(t)),
 		Settlements: service.NewSettlementService(st, zaptest.NewLogger(t)),
 		Invites:     invites,
-		AuthZ:       service.NewAuthZService(st, zaptest.NewLogger(t)),
+		AuthZ:       service.NewAuthZService(st),
 		Users:       service.NewUserService(st, zaptest.NewLogger(t)),
 		Preferences: service.NewPreferencesService(st, zaptest.NewLogger(t)),
 		FXRates:     fxCache,

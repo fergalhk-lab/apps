@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { allocate, exponent, formatAmount, formatMoney, formatSigned, parseMoney } from './money'
+import { allocate, balanceClass, exponent, formatAmount, formatMoney, formatSigned, parseMoney } from './money'
 
 describe('exponent', () => {
   it('uses the ISO table', () => {
@@ -40,6 +40,14 @@ describe('format', () => {
     expect(formatSigned({ amount: 1250, currency: 'GBP' })).toBe('+12.50')
     expect(formatSigned({ amount: 0, currency: 'GBP' })).toBe('+0.00')
     expect(formatSigned({ amount: -5, currency: 'GBP' })).toBe('-0.05')
+  })
+})
+
+describe('balanceClass', () => {
+  it('colours zero as positive, like the sign of formatSigned', () => {
+    expect(balanceClass({ amount: 1250, currency: 'GBP' })).toBe('text-positive')
+    expect(balanceClass({ amount: 0, currency: 'GBP' })).toBe('text-positive')
+    expect(balanceClass({ amount: -5, currency: 'GBP' })).toBe('text-negative')
   })
 })
 

@@ -26,8 +26,7 @@ func addExpenseHandler(expenses *service.ExpenseService, groups *service.GroupSe
 			PaidBy      string                 `json:"paidBy"`
 			Splits      map[string]money.Money `json:"splits"`
 		}
-		if err := decodeJSON(r, &req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request body")
+		if !decodeOrBadRequest(w, r, &req) {
 			return
 		}
 		if err := req.Amount.Validate(); err != nil {

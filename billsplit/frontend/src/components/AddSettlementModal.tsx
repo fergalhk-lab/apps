@@ -1,6 +1,6 @@
 // frontend/src/components/AddSettlementModal.tsx
 import { useId, useState } from 'react'
-import { api, type Group } from '@/api'
+import { api, errorMessage, type Group } from '@/api'
 import { exponent, formatAmount, parseMoney, type Money } from '@/lib/money'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -14,13 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import MemberSelect from '@/components/MemberSelect'
 
 interface Props {
   group: Group
@@ -61,7 +55,7 @@ export default function AddSettlementModal({ group, onClose, onSaved, initialFro
       await api.addSettlement(group.id, { from, to, amount: money })
       onSaved()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to record settlement')
+      setError(errorMessage(err, 'Failed to record settlement'))
     } finally {
       setPending(false)
     }
@@ -80,21 +74,11 @@ export default function AddSettlementModal({ group, onClose, onSaved, initialFro
           <DialogBody className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor={`${id}-from`}>From</Label>
-              <Select value={from} onValueChange={setFrom}>
-                <SelectTrigger id={`${id}-from`}><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {group.members.map(m => <SelectItem key={m.id} value={m.id}>{m.username}</SelectItem>)}
-                </SelectContent>
-              </Select>
+              <MemberSelect id={`${id}-from`} value={from} onChange={setFrom} members={group.members} />
             </div>
             <div className="space-y-2">
               <Label htmlFor={`${id}-to`}>To</Label>
-              <Select value={to} onValueChange={setTo}>
-                <SelectTrigger id={`${id}-to`}><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {group.members.map(m => <SelectItem key={m.id} value={m.id}>{m.username}</SelectItem>)}
-                </SelectContent>
-              </Select>
+              <MemberSelect id={`${id}-to`} value={to} onChange={setTo} members={group.members} />
             </div>
             <div className="space-y-2">
               <Label htmlFor={`${id}-amount`}>Amount ({group.currency})</Label>

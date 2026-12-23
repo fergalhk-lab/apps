@@ -26,12 +26,12 @@ func RequireAuth(auth *service.AuthService, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cookie, err := r.Cookie(SessionCookieName)
 		if err != nil {
-			writeError(w, http.StatusUnauthorized, "missing session cookie")
+			WriteError(w, http.StatusUnauthorized, "missing session cookie")
 			return
 		}
 		claims, err := auth.VerifyToken(cookie.Value)
 		if err != nil {
-			writeError(w, http.StatusUnauthorized, "invalid token")
+			WriteError(w, http.StatusUnauthorized, "invalid token")
 			return
 		}
 		ctx := context.WithValue(r.Context(), ctxUserID, claims.UserID)
@@ -50,18 +50,19 @@ func RequirePermission(auth *service.AuthService, check PermissionCheck, logger 
 		allowed, err := check(r.Context(), userID)
 		if err != nil {
 			logger.Error("permission check failed", zap.String("userID", userID), zap.Error(err))
-			writeError(w, http.StatusInternalServerError, "permission check failed")
+			WriteError(w, http.StatusInternalServerError, "permission check failed")
 			return
 		}
 		if !allowed {
-			writeError(w, http.StatusForbidden, "permission denied")
+			WriteError(w, http.StatusForbidden, "permission denied")
 			return
 		}
 		next.ServeHTTP(w, r)
 	}))
 }
 
-func writeError(w http.ResponseWriter, status int, msg string) {
+// WriteError writes msg as a JSON error body with that status.
+func WriteError(w http.ResponseWriter, status int, msg string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})

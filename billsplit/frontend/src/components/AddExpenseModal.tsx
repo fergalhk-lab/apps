@@ -1,7 +1,8 @@
 // frontend/src/components/AddExpenseModal.tsx
-import { useState, useEffect, useRef, useId } from 'react'
-import { api, type Group } from '@/api'
+import { useState, useEffect, useRef, useId, type ComponentProps, type ReactNode } from 'react'
+import { api, ApiError, errorMessage, type Group, type Member } from '@/api'
 import { allocate, exponent, formatAmount, parseMoney, type Money } from '@/lib/money'
+import { useCurrencies } from '@/lib/useCurrencies'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -21,6 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import MemberSelect from '@/components/MemberSelect'
 import ScanReceiptCard from '@/components/ScanReceiptCard'
 import {
   applyInference,
@@ -81,6 +83,54 @@ export function defaultOwedBy(members: string[], paidBy: string): string {
   return members.find(m => m !== paidBy) ?? members[0] ?? ''
 }
 
+interface MemberInputsProps {
+  /** The accessible name of the group of inputs. */
+  label: string
+  /** The id of each input is this prefix and the member's id. */
+  idPrefix: string
+  members: Member[]
+  /** The text of each input, keyed by member id. */
+  values: Record<string, string>
+  onChange: (values: Record<string, string>) => void
+  inputProps: Pick<ComponentProps<typeof Input>, 'step' | 'min' | 'max' | 'inputMode'>
+  /** Text shown after each input, for example a unit. */
+  suffix?: string
+  /** Content shown below the inputs. */
+  children?: ReactNode
+}
+
+/** One labelled number input for each member. */
+function MemberInputs({ label, idPrefix, members, values, onChange, inputProps, suffix, children }: MemberInputsProps) {
+  return (
+    <div role="group" aria-label={label} className="space-y-2">
+      {members.map(m => {
+        const input = (
+          <Input
+            id={`${idPrefix}-${m.id}`}
+            type="number"
+            {...inputProps}
+            className="w-24"
+            value={values[m.id]}
+            onChange={e => onChange({ ...values, [m.id]: e.target.value })}
+          />
+        )
+        return (
+          <div key={m.id} className="flex items-center gap-3">
+            <Label htmlFor={`${idPrefix}-${m.id}`} className="w-24 truncate">{m.username}</Label>
+            {suffix ? (
+              <div className="flex items-center gap-1">
+                {input}
+                <span className="text-sm text-muted-foreground">{suffix}</span>
+              </div>
+            ) : input}
+          </div>
+        )
+      })}
+      {children}
+    </div>
+  )
+}
+
 interface Props {
   group: Group
   currentUserId: string
@@ -94,7 +144,9 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
   const [description, setDescription] = useState('')
   const [amount, setAmount] = useState('')
   const [currency, setCurrency] = useState(group.currency)
-  const [currencies, setCurrencies] = useState<string[]>([])
+  const currencies = useCurrencies()
+  // The group currency is the only choice until the list loads, or if the load fails.
+  const currencyOptions = currencies.length > 0 ? currencies : [group.currency]
   const [paidBy, setPaidBy] = useState(
     memberIds.includes(currentUserId) ? currentUserId : (memberIds[0] ?? '')
   )
@@ -139,12 +191,6 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
     }
   }, [])
 
-  useEffect(() => {
-    api.getCurrencies()
-      .then(res => setCurrencies(Object.keys(res.rates).sort()))
-      .catch(() => {/* silently fall back to group currency only */})
-  }, [])
-
   const total = parseMoney(amount, currency)
   const splits = computeSplits(splitMode, total, memberIds, shares, fixed, percentages, owedBy)
   const splitsTotal = {
@@ -175,11 +221,7 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
         setScanStatus({ kind: 'error', message: result.userError })
         return
       }
-      const patch = applyInference(
-        result,
-        currencies.length > 0 ? currencies : [group.currency],
-        currencyRef.current,
-      )
+      const patch = applyInference(result, currencyOptions, currencyRef.current)
       if (patch.amount !== undefined) setAmount(patch.amount)
       if (patch.currency !== undefined) setCurrency(patch.currency)
       if (patch.description !== undefined) setDescription(patch.description)
@@ -222,8 +264,8 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
       await api.addExpense(group.id, { description, amount: total, paidBy, splits })
       onSaved()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to add expense')
-      if (err instanceof Error && 'status' in err && err.status === 429) onDuplicate()
+      setError(errorMessage(err, 'Failed to add expense'))
+      if (err instanceof ApiError && err.status === 429) onDuplicate()
     } finally {
       setPending(false)
     }
@@ -279,7 +321,7 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {(currencies.length > 0 ? currencies : [group.currency]).map(c => (
+                    {currencyOptions.map(c => (
                       <SelectItem key={c} value={c}>{c}</SelectItem>
                     ))}
                   </SelectContent>
@@ -288,12 +330,7 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
             </div>
             <div className="space-y-2">
               <Label htmlFor={`${formId}-paid-by`}>Paid by</Label>
-              <Select value={paidBy} onValueChange={setPaidBy}>
-                <SelectTrigger id={`${formId}-paid-by`}><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {group.members.map(m => <SelectItem key={m.id} value={m.id}>{m.username}</SelectItem>)}
-                </SelectContent>
-              </Select>
+              <MemberSelect id={`${formId}-paid-by`} value={paidBy} onChange={setPaidBy} members={group.members} />
             </div>
             <div className="space-y-2">
               <Label htmlFor={`${formId}-split`}>Split</Label>
@@ -312,85 +349,54 @@ export default function AddExpenseModal({ group, currentUserId, onClose, onSaved
             {splitMode === 'single' && (
               <div className="space-y-2">
                 <Label htmlFor={`${formId}-owed-by`}>Owed by</Label>
-                <Select value={owedBy} onValueChange={setOwedBy}>
-                  <SelectTrigger id={`${formId}-owed-by`}><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {group.members.map(m => <SelectItem key={m.id} value={m.id}>{m.username}</SelectItem>)}
-                  </SelectContent>
-                </Select>
+                <MemberSelect id={`${formId}-owed-by`} value={owedBy} onChange={setOwedBy} members={group.members} />
               </div>
             )}
 
             {splitMode === 'shares' && (
-              <div role="group" aria-label="Shares" className="space-y-2">
-                {group.members.map(m => (
-                  <div key={m.id} className="flex items-center gap-3">
-                    <Label htmlFor={`${formId}-member-${m.id}`} className="w-24 truncate">{m.username}</Label>
-                    <Input
-                      id={`${formId}-member-${m.id}`}
-                      type="number"
-                      step="0.1"
-                      min="0"
-                      className="w-24"
-                      value={shares[m.id]}
-                      onChange={e => setShares({ ...shares, [m.id]: e.target.value })}
-                    />
-                  </div>
-                ))}
-              </div>
+              <MemberInputs
+                label="Shares"
+                idPrefix={`${formId}-member`}
+                members={group.members}
+                values={shares}
+                onChange={setShares}
+                inputProps={{ step: '0.1', min: '0' }}
+              />
             )}
 
             {splitMode === 'percentage' && (
-              <div role="group" aria-label="Percentages" className="space-y-2">
-                {group.members.map(m => (
-                  <div key={m.id} className="flex items-center gap-3">
-                    <Label htmlFor={`${formId}-member-${m.id}`} className="w-24 truncate">{m.username}</Label>
-                    <div className="flex items-center gap-1">
-                      <Input
-                        id={`${formId}-member-${m.id}`}
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        max="100"
-                        className="w-24"
-                        value={percentages[m.id]}
-                        onChange={e => setPercentages({ ...percentages, [m.id]: e.target.value })}
-                      />
-                      <span className="text-sm text-muted-foreground">%</span>
-                    </div>
-                  </div>
-                ))}
+              <MemberInputs
+                label="Percentages"
+                idPrefix={`${formId}-member`}
+                members={group.members}
+                values={percentages}
+                onChange={setPercentages}
+                inputProps={{ step: '0.01', min: '0', max: '100' }}
+                suffix="%"
+              >
                 {amount && (
                   <p className={`text-xs ${percentageMismatch ? 'text-negative' : 'text-positive'}`}>
                     Total: {percentageSum.toFixed(2)}% of 100%
                   </p>
                 )}
-              </div>
+              </MemberInputs>
             )}
 
             {splitMode === 'fixed' && (
-              <div role="group" aria-label="Fixed amounts" className="space-y-2">
-                {group.members.map(m => (
-                  <div key={m.id} className="flex items-center gap-3">
-                    <Label htmlFor={`${formId}-member-${m.id}`} className="w-24 truncate">{m.username}</Label>
-                    <Input
-                      id={`${formId}-member-${m.id}`}
-                      type="number"
-                      inputMode="decimal"
-                      step="any"
-                      min="0"
-                      className="w-24"
-                      value={fixed[m.id]}
-                      onChange={e => setFixed({ ...fixed, [m.id]: e.target.value })}
-                    />
-                  </div>
-                ))}
+              <MemberInputs
+                label="Fixed amounts"
+                idPrefix={`${formId}-member`}
+                members={group.members}
+                values={fixed}
+                onChange={setFixed}
+                inputProps={{ inputMode: 'decimal', step: 'any', min: '0' }}
+              >
                 {total && (
                   <p className={`text-xs ${splitsMismatch ? 'text-negative' : 'text-positive'}`}>
                     Splits total: {formatAmount(splitsTotal)} / {formatAmount(total)}
                   </p>
                 )}
-              </div>
+              </MemberInputs>
             )}
           </DialogBody>
           {error && <p role="alert" className="text-sm text-negative">{error}</p>}
