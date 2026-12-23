@@ -334,6 +334,119 @@ func TestGroupWithMismatchedEventCurrency(t *testing.T) {
 	assert.ErrorIs(t, groups.DeleteGroup(ctx, gid), money.ErrCurrencyMismatch)
 }
 
+func TestListAllGroups(t *testing.T) {
+	auth, invites, groups := setupGroupTest(t)
+	ctx := context.Background()
+	// bob registers before alice, so the member order needs a sort.
+	ids := registerUsers(t, auth, invites, "bob", "alice", "carol")
+
+	zebraID, err := groups.CreateGroup(ctx, ids["alice"], "Zebra", "GBP", []string{ids["bob"]})
+	require.NoError(t, err)
+	_, err = groups.CreateGroup(ctx, ids["carol"], "Apple", "EUR", []string{})
+	require.NoError(t, err)
+	_, err = groups.CreateGroup(ctx, ids["carol"], "apple", "USD", []string{ids["alice"]})
+	require.NoError(t, err)
+
+	result, err := groups.ListAllGroups(ctx)
+	require.NoError(t, err)
+	require.Len(t, result, 3)
+
+	// The sort ignores case, so the two apple groups are in ID order.
+	assert.ElementsMatch(t, []string{"Apple", "apple"}, []string{result[0].Name, result[1].Name})
+	assert.Less(t, result[0].ID, result[1].ID)
+	assert.Equal(t, service.AdminGroupSummary{
+		ID:       zebraID,
+		Name:     "Zebra",
+		Currency: "GBP",
+		Members: []domain.Member{
+			{ID: ids["alice"], Username: "alice"},
+			{ID: ids["bob"], Username: "bob"},
+		},
+	}, result[2])
+}
+
+func TestListAllGroups_OmitsDeletedGroup(t *testing.T) {
+	auth, invites, groups := setupGroupTest(t)
+	ctx := context.Background()
+	ids := registerUsers(t, auth, invites, "alice")
+
+	keptID, err := groups.CreateGroup(ctx, ids["alice"], "Kept", "EUR", []string{})
+	require.NoError(t, err)
+	deletedID, err := groups.CreateGroup(ctx, ids["alice"], "Deleted", "EUR", []string{})
+	require.NoError(t, err)
+	require.NoError(t, groups.DeleteGroup(ctx, deletedID))
+
+	result, err := groups.ListAllGroups(ctx)
+	require.NoError(t, err)
+	require.Len(t, result, 1)
+	assert.Equal(t, keptID, result[0].ID)
+}
+
+func TestListAllGroups_MembersComeFromUserRecords(t *testing.T) {
+	auth, invites, groups := setupGroupTest(t)
+	ctx := context.Background()
+	ids := registerUsers(t, auth, invites, "alice", "bob")
+
+	gid, err := groups.CreateGroup(ctx, ids["alice"], "Trip", "EUR", []string{ids["bob"]})
+	require.NoError(t, err)
+	require.NoError(t, groups.LeaveGroup(ctx, gid, ids["bob"]))
+
+	result, err := groups.ListAllGroups(ctx)
+	require.NoError(t, err)
+	require.Len(t, result, 1)
+	assert.Equal(t, []domain.Member{{ID: ids["alice"], Username: "alice"}}, result[0].Members)
+}
+
+func TestListAllGroups_SkipsUnreadableGroup(t *testing.T) {
+	core, logs := observer.New(zapcore.WarnLevel)
+	st := newTestStore(t)
+	ctx := context.Background()
+	auth := service.NewAuthService(st, testutil.NewFakeGoogleVerifier(), "secret", testAuthExpiry, zaptest.NewLogger(t))
+	invites := service.NewInviteService(st, zaptest.NewLogger(t))
+	groups := service.NewGroupService(st, zap.New(core))
+	ids := registerUsers(t, auth, invites, "alice")
+
+	gid, err := groups.CreateGroup(ctx, ids["alice"], "Trip", "EUR", []string{})
+	require.NoError(t, err)
+
+	// alice also holds a group ID that has no group object in S3.
+	data, err := json.Marshal(domain.UsersData{
+		Users: []domain.User{
+			{ID: ids["alice"], Username: "alice", GroupIDs: []string{gid, "missing"}},
+		},
+		Invites: []domain.Invite{},
+	})
+	require.NoError(t, err)
+	require.NoError(t, st.ForceWriteObject(ctx, "users.json", data))
+
+	result, err := groups.ListAllGroups(ctx)
+	require.NoError(t, err)
+	require.Len(t, result, 1)
+	assert.Equal(t, gid, result[0].ID)
+
+	require.Equal(t, 1, logs.Len(), "expected exactly 1 warn log for the skipped group")
+	assert.Equal(t, "missing", logs.All()[0].ContextMap()["group_id"])
+}
+
+func TestListAllGroups_EmptyStore(t *testing.T) {
+	_, _, groups := setupGroupTest(t)
+
+	result, err := groups.ListAllGroups(context.Background())
+	require.NoError(t, err)
+	assert.NotNil(t, result)
+	assert.Empty(t, result)
+}
+
+func TestListAllGroups_UsersWithoutGroups(t *testing.T) {
+	auth, invites, groups := setupGroupTest(t)
+	registerUsers(t, auth, invites, "alice")
+
+	result, err := groups.ListAllGroups(context.Background())
+	require.NoError(t, err)
+	assert.NotNil(t, result)
+	assert.Empty(t, result)
+}
+
 // setupFavouriteTest creates group A shared by alice and bob, and group B with alice alone.
 func setupFavouriteTest(t *testing.T) (groups *service.GroupService, preferences *service.PreferencesService, users *service.UserService, ids map[string]string, idA, idB string) {
 	t.Helper()
