@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/fergalhk-lab/apps/billsplit/internal/domain"
+	"github.com/fergalhk-lab/apps/billsplit/internal/domain/money"
 	"github.com/fergalhk-lab/apps/billsplit/internal/store"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -27,7 +28,7 @@ func NewExpenseService(s store.Store, logger *zap.Logger) *ExpenseService {
 
 // AddExpense appends a new expense event to the group. originalExpense is
 // non-nil only when the input currency differs from the group's base currency.
-func (es *ExpenseService) AddExpense(ctx context.Context, groupID, createdBy, description, paidBy string, amount float64, splits map[string]float64, originalExpense *domain.OriginalExpense) (string, error) {
+func (es *ExpenseService) AddExpense(ctx context.Context, groupID, createdBy, description, paidBy string, amount money.Money, splits map[string]money.Money, originalExpense *money.Money) (string, error) {
 	eventID := uuid.New().String()
 	return eventID, withRetry(ctx, es.store, groupKey(groupID), es.logger, func(data []byte) ([]byte, error) {
 		if data == nil {
@@ -43,6 +44,9 @@ func (es *ExpenseService) AddExpense(ctx context.Context, groupID, createdBy, de
 		}
 		if _, ok := memberSet[createdBy]; !ok {
 			return nil, fmt.Errorf("user is not a member of this group")
+		}
+		if amount.Currency != g.Currency {
+			return nil, fmt.Errorf("amount currency %s does not match group currency %s", amount.Currency, g.Currency)
 		}
 		if err := domain.ValidateSplits(amount, splits, g.Members); err != nil {
 			return nil, err

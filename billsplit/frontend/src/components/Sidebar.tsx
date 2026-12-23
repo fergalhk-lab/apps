@@ -2,6 +2,7 @@
 import { Link } from 'react-router-dom'
 import { Sun, Moon, Monitor, Plus, ChevronLeft, ChevronRight, User } from 'lucide-react'
 import { type Group } from '@/api'
+import { formatSigned } from '@/lib/money'
 import { useTheme } from '@/components/ThemeProvider'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
@@ -112,10 +113,10 @@ export default function Sidebar({
               <span className="truncate">{g.name}</span>
               <span
                 className={`text-xs font-medium ml-2 flex-shrink-0 ${
-                  g.netBalance >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'
+                  g.netBalance.amount >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'
                 }`}
               >
-                {g.netBalance >= 0 ? '+' : ''}{g.netBalance.toFixed(2)}
+                {formatSigned(g.netBalance)}
               </span>
             </Link>
           )

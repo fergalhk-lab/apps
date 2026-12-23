@@ -7,8 +7,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/fergalhk-lab/apps/billsplit/internal/domain"
+	"github.com/fergalhk-lab/apps/billsplit/internal/domain/money"
 	"github.com/fergalhk-lab/apps/billsplit/internal/fxrates"
 	"github.com/fergalhk-lab/apps/billsplit/internal/handler"
 	"github.com/fergalhk-lab/apps/billsplit/internal/service"
@@ -75,9 +78,9 @@ func addExpense(t *testing.T, router http.Handler, cookie *http.Cookie, groupID,
 	t.Helper()
 	body, _ := json.Marshal(map[string]interface{}{
 		"description": description,
-		"amount":      100.0,
+		"amount":      money.New(10000, "EUR"),
 		"paidBy":      "alice",
-		"splits":      map[string]float64{"alice": 50.0, "bob": 50.0},
+		"splits":      map[string]money.Money{"alice": money.New(5000, "EUR"), "bob": money.New(5000, "EUR")},
 	})
 	req := httptest.NewRequest(http.MethodPost, "/api/groups/"+groupID+"/expenses", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -145,38 +148,137 @@ func TestListEvents_ReversedQueryParam(t *testing.T) {
 	}
 }
 
-// TestAddExpense_CrossCurrency verifies that when submitting an expense in a
-// currency different from the group's base currency, both the total and the
-// splits are converted, so validation passes and the expense is created.
-func TestAddExpense_CrossCurrency(t *testing.T) {
-	// USD=1.0, EUR=0.9: 100 USD → ~111.11 EUR; splits 50/50 USD → ~55.56/55.56 EUR
-	router, groupID := newTestRouterWithFXRates(t, map[string]float64{
-		"USD": 1.0,
-		"EUR": 0.9,
-	})
-
-	cookie := loginAs(t, router, "alice")
-
-	body, _ := json.Marshal(map[string]interface{}{
-		"description": "Dinner",
-		"amount":      100.0,
-		"currency":    "USD",
-		"paidBy":      "alice",
-		"splits": map[string]float64{
-			"alice": 50.0,
-			"bob":   50.0,
-		},
-	})
-	req := httptest.NewRequest(http.MethodPost, "/api/groups/"+groupID+"/expenses", bytes.NewReader(body))
+// post sends body to the group's sub-resource as the cookie's user.
+func post(router http.Handler, cookie *http.Cookie, groupID, resource, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/api/groups/"+groupID+"/"+resource, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.AddCookie(cookie)
+	rr := httptest.NewRecorder()
+	router.ServeHTTP(rr, req)
+	return rr
+}
 
+// getJSON decodes a successful GET response into v.
+func getJSON(t *testing.T, router http.Handler, cookie *http.Cookie, path string, v any) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.AddCookie(cookie)
+	rr := httptest.NewRecorder()
+	router.ServeHTTP(rr, req)
+	require.Equal(t, http.StatusOK, rr.Code, "get %s: %s", path, rr.Body.String())
+	require.NoError(t, json.NewDecoder(rr.Body).Decode(v))
+}
+
+// eurTripRouter returns a router for a EUR group, logged in as alice.
+func eurTripRouter(t *testing.T) (http.Handler, *http.Cookie, string) {
+	t.Helper()
+	router, groupID := newTestRouterWithFXRates(t, map[string]float64{"USD": 1.0, "EUR": 0.9})
+	return router, loginAs(t, router, "alice"), groupID
+}
+
+// onlyEvent returns the single event recorded for the group.
+func onlyEvent(t *testing.T, router http.Handler, cookie *http.Cookie, groupID string) domain.Event {
+	t.Helper()
+	var resp struct {
+		Events []domain.Event `json:"events"`
+	}
+	getJSON(t, router, cookie, "/api/groups/"+groupID+"/expenses", &resp)
+	require.Len(t, resp.Events, 1)
+	return resp.Events[0]
+}
+
+const eurDinner = `{"description":"Dinner","amount":{"amount":1000,"currency":"EUR"},"paidBy":"alice",
+	"splits":{"alice":{"amount":500,"currency":"EUR"},"bob":{"amount":500,"currency":"EUR"}}}`
+
+// TestAddExpense_CrossCurrency verifies that an expense in another currency is
+// converted to the group currency, with splits that still sum to the total.
+func TestAddExpense_CrossCurrency(t *testing.T) {
+	router, cookie, groupID := eurTripRouter(t)
+
+	rr := post(router, cookie, groupID, "expenses", `{"description":"Dinner","amount":{"amount":10001,"currency":"USD"},"paidBy":"alice",
+		"splits":{"alice":{"amount":5001,"currency":"USD"},"bob":{"amount":5000,"currency":"USD"}}}`)
+	require.Equal(t, http.StatusCreated, rr.Code, rr.Body.String())
+
+	event := onlyEvent(t, router, cookie, groupID)
+	assert.Equal(t, money.New(9001, "EUR"), event.Amount)
+	assert.Equal(t, map[string]money.Money{"alice": money.New(4501, "EUR"), "bob": money.New(4500, "EUR")}, event.Splits)
+	assert.Equal(t, &money.Money{Amount: 10001, Currency: "USD"}, event.OriginalExpense)
+}
+
+func TestAddExpense_SameCurrencyHasNoOriginalExpense(t *testing.T) {
+	router, cookie, groupID := eurTripRouter(t)
+
+	rr := post(router, cookie, groupID, "expenses", eurDinner)
+	require.Equal(t, http.StatusCreated, rr.Code, rr.Body.String())
+
+	assert.Nil(t, onlyEvent(t, router, cookie, groupID).OriginalExpense)
+}
+
+func TestAddExpense_RejectsFractionalMinorAmount(t *testing.T) {
+	router, cookie, groupID := eurTripRouter(t)
+
+	rr := post(router, cookie, groupID, "expenses", `{"description":"Dinner","amount":{"amount":12.5,"currency":"EUR"},"paidBy":"alice",
+		"splits":{"alice":{"amount":12,"currency":"EUR"}}}`)
+	assert.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+}
+
+func TestAddExpense_RejectsMalformedCurrency(t *testing.T) {
+	router, cookie, groupID := eurTripRouter(t)
+
+	for _, currency := range []string{"eur", ""} {
+		rr := post(router, cookie, groupID, "expenses", `{"description":"Dinner","amount":{"amount":100,"currency":"`+currency+`"},"paidBy":"alice",
+			"splits":{"alice":{"amount":100,"currency":"`+currency+`"}}}`)
+		assert.Equal(t, http.StatusBadRequest, rr.Code, "currency %q", currency)
+		assert.Contains(t, rr.Body.String(), "invalid currency code", "currency %q", currency)
+	}
+}
+
+func TestAddExpense_RejectsSplitsThatDoNotSum(t *testing.T) {
+	router, cookie, groupID := eurTripRouter(t)
+
+	rr := post(router, cookie, groupID, "expenses", `{"description":"Dinner","amount":{"amount":10001,"currency":"USD"},"paidBy":"alice",
+		"splits":{"alice":{"amount":5000,"currency":"USD"},"bob":{"amount":5000,"currency":"USD"}}}`)
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+	// The error names the input currency: the check runs before conversion.
+	assert.Contains(t, rr.Body.String(), "splits sum USD 100.00 does not equal total USD 100.01")
+}
+
+func TestAddSettlement_RejectsFractionalMinorAmount(t *testing.T) {
+	router, cookie, groupID := eurTripRouter(t)
+
+	rr := post(router, cookie, groupID, "settlements", `{"from":"bob","to":"alice","amount":{"amount":12.5,"currency":"EUR"}}`)
+	assert.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+}
+
+func TestAddSettlement_RejectsMalformedCurrency(t *testing.T) {
+	router, cookie, groupID := eurTripRouter(t)
+
+	rr := post(router, cookie, groupID, "settlements", `{"from":"bob","to":"alice","amount":{"amount":100,"currency":"eur"}}`)
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+	assert.Contains(t, rr.Body.String(), "invalid currency code")
+}
+
+func TestGetGroup_ReturnsMoneyBalances(t *testing.T) {
+	router, cookie, groupID := eurTripRouter(t)
+
+	rr := post(router, cookie, groupID, "expenses", eurDinner)
+	require.Equal(t, http.StatusCreated, rr.Code, rr.Body.String())
+
+	var detail service.GroupDetail
+	getJSON(t, router, cookie, "/api/groups/"+groupID, &detail)
+	assert.Equal(t, map[string]money.Money{"alice": money.New(500, "EUR"), "bob": money.New(-500, "EUR")}, detail.Balances)
+	assert.Equal(t, []domain.Settlement{{From: "bob", To: "alice", Amount: money.New(500, "EUR")}}, detail.Settlements)
+}
+
+func TestCreateGroup_RejectsMalformedCurrency(t *testing.T) {
+	router, cookie, _ := eurTripRouter(t)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/groups", strings.NewReader(`{"name":"Trip","currency":"eur","members":[]}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(cookie)
 	rr := httptest.NewRecorder()
 	router.ServeHTTP(rr, req)
 
-	require.Equal(t, http.StatusCreated, rr.Code, "expected 201, got %d: %s", rr.Code, rr.Body.String())
-
-	var resp map[string]string
-	require.NoError(t, json.NewDecoder(rr.Body).Decode(&resp))
-	assert.NotEmpty(t, resp["id"])
+	assert.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+	assert.Contains(t, rr.Body.String(), "invalid currency code")
 }
