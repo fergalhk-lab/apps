@@ -206,16 +206,18 @@ export default function GroupDetail() {
                             <span>{formatMoney(amount)}</span>
                           </div>
                         ))}
-                      <div className="pt-2">
-                        <Button
-                          size="sm"
-                          variant="destructive"
-                          className="text-xs h-7"
-                          onClick={ev => { ev.stopPropagation(); handleDeleteExpense(e.id) }}
-                        >
-                          Cancel expense
-                        </Button>
-                      </div>
+                      {e.createdBy === userId && (
+                        <div className="pt-2">
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            className="text-xs h-7"
+                            onClick={ev => { ev.stopPropagation(); handleDeleteExpense(e.id) }}
+                          >
+                            Cancel expense
+                          </Button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

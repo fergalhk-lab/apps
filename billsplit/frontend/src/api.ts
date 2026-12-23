@@ -78,6 +78,7 @@ export type GroupEvent = {
   from?: string
   to?: string
   splits?: Record<string, Money>
+  createdBy: string
   createdAt: string
   originalExpense?: Money
 }

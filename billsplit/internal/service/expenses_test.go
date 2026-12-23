@@ -140,6 +140,42 @@ func TestCancelExpense_NotFound(t *testing.T) {
 	require.ErrorIs(t, err, service.ErrEventNotFound)
 }
 
+func TestCancelExpense_NotCreator(t *testing.T) {
+	auth, invites, groups, expenses := setupExpenseTest(t)
+	ctx := context.Background()
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
+
+	eventID, err := expenses.AddExpense(ctx, groupID, aliceID, "Dinner", aliceID, eur(10000), map[string]money.Money{
+		aliceID: eur(5000),
+		bobID:   eur(5000),
+	}, nil)
+	require.NoError(t, err)
+
+	err = expenses.CancelExpense(ctx, groupID, bobID, eventID)
+	require.ErrorIs(t, err, service.ErrNotExpenseCreator)
+
+	events, total, err := expenses.ListEvents(ctx, groupID, 10, 0, true)
+	require.NoError(t, err)
+	require.Equal(t, 1, total, "a rejected cancel must not append a reversal")
+	assert.Equal(t, domain.EventTypeExpense, events[0].Type)
+}
+
+func TestCancelExpense_NotCreatorAfterCancelled(t *testing.T) {
+	auth, invites, groups, expenses := setupExpenseTest(t)
+	ctx := context.Background()
+	groupID, aliceID, bobID := registerAndCreateGroup(t, auth, invites, groups)
+
+	eventID, err := expenses.AddExpense(ctx, groupID, aliceID, "Dinner", aliceID, eur(10000), map[string]money.Money{
+		aliceID: eur(5000),
+		bobID:   eur(5000),
+	}, nil)
+	require.NoError(t, err)
+	require.NoError(t, expenses.CancelExpense(ctx, groupID, aliceID, eventID))
+
+	err = expenses.CancelExpense(ctx, groupID, bobID, eventID)
+	require.ErrorIs(t, err, service.ErrNotExpenseCreator)
+}
+
 func TestListEvents_NewestFirst(t *testing.T) {
 	auth, invites, groups, expenses := setupExpenseTest(t)
 	ctx := context.Background()
