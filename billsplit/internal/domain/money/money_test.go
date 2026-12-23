@@ -89,6 +89,7 @@ func TestAllocate(t *testing.T) {
 		{5, []float64{0.025, 0.025}, []int64{3, 2}},
 		{0, []float64{1, 1}, []int64{0, 0}},
 		{100, []float64{1, 0}, []int64{100, 0}},
+		{2, []float64{4, 1, 1}, []int64{2, 0, 0}}, // equal fractions with different integer parts tie
 	}
 	for _, c := range cases {
 		got, err := money.Allocate(money.New(c.total, "GBP"), c.weights)

@@ -123,21 +123,22 @@ func Allocate(total Money, weights []float64) ([]Money, error) {
 	}
 
 	parts := make([]Money, len(weights))
-	rem := make([]float64, len(weights))
+	key := make([]float64, len(weights))
 	order := make([]int, len(weights))
 	leftover := total.Amount
 	for i, w := range weights {
 		raw := float64(total.Amount) * w / sum
 		base := math.Floor(raw)
 		parts[i] = New(int64(base), total.Currency)
-		rem[i] = raw - base
+		// Quantised so equal fractions tie despite differing float error.
+		key[i] = math.Round((raw - base) * 1e6)
 		order[i] = i
 		leftover -= parts[i].Amount
 	}
 	if leftover < 0 || leftover > int64(len(weights)) {
 		return nil, fmt.Errorf("cannot allocate %s exactly across weights %v", total, weights)
 	}
-	sort.SliceStable(order, func(a, b int) bool { return rem[order[a]] > rem[order[b]] })
+	sort.SliceStable(order, func(a, b int) bool { return key[order[a]] > key[order[b]] })
 	for _, i := range order[:leftover] {
 		parts[i].Amount++
 	}
