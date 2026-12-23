@@ -5,6 +5,39 @@ export const MAX_IMAGE_EDGE = 2000
 
 export type FormPatch = { amount?: string; currency?: string; description?: string }
 
+export type FilledField = 'description' | 'amount' | 'currency'
+
+export type ScanStatus =
+  | { kind: 'idle' }
+  | { kind: 'reading' }
+  | { kind: 'done'; fields: FilledField[] }
+  | { kind: 'error'; message: string }
+
+export const UNSUPPORTED_IMAGE_MESSAGE = 'This file is not a supported image.'
+
+/** The first file whose type is an image, or null when there is none. */
+export function imageFileFrom(files: ArrayLike<File>): File | null {
+  for (let i = 0; i < files.length; i++) {
+    if (files[i].type.startsWith('image/')) return files[i]
+  }
+  return null
+}
+
+/** The form fields that a patch fills, in form order. */
+export function filledFields(patch: FormPatch): FilledField[] {
+  const fields: FilledField[] = []
+  if (patch.description !== undefined) fields.push('description')
+  if (patch.amount !== undefined) fields.push('amount')
+  if (patch.currency !== undefined) fields.push('currency')
+  return fields
+}
+
+/** Joins field names for a sentence, such as "description, amount and currency". */
+export function fieldsPhrase(fields: FilledField[]): string {
+  if (fields.length <= 1) return fields.join('')
+  return `${fields.slice(0, -1).join(', ')} and ${fields[fields.length - 1]}`
+}
+
 /** Maps an inference reply to the form fields it can fill. */
 export function applyInference(
   result: ExpenseImageInference,

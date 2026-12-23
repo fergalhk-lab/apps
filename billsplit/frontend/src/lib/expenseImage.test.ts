@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { applyInference, imageErrorMessage, scaledSize } from './expenseImage'
+import { applyInference, fieldsPhrase, filledFields, imageErrorMessage, imageFileFrom, scaledSize } from './expenseImage'
 
 describe('applyInference', () => {
   it('returns all fields', () =>
@@ -55,4 +55,39 @@ describe('scaledSize', () => {
 
   it('rounds to whole pixels', () =>
     expect(scaledSize(4001, 3000, 2000)).toEqual({ width: 2000, height: 1500 }))
+})
+
+const file = (name: string, type: string) => new File(['x'], name, { type })
+
+describe('imageFileFrom', () => {
+  it('returns the first image file', () => {
+    const png = file('a.png', 'image/png')
+    expect(imageFileFrom([file('a.pdf', 'application/pdf'), png, file('b.jpg', 'image/jpeg')])).toBe(png)
+  })
+
+  it('returns null when no file is an image', () =>
+    expect(imageFileFrom([file('a.pdf', 'application/pdf'), file('b', '')])).toBeNull())
+
+  it('returns null for an empty list', () => expect(imageFileFrom([])).toBeNull())
+})
+
+describe('filledFields', () => {
+  it('lists the fields in the order description, amount, currency', () =>
+    expect(filledFields({ currency: 'GBP', amount: '4.50', description: 'Coffee' }))
+      .toEqual(['description', 'amount', 'currency']))
+
+  it('omits fields that the patch does not have', () =>
+    expect(filledFields({ amount: '4.50' })).toEqual(['amount']))
+
+  it('returns an empty list for an empty patch', () => expect(filledFields({})).toEqual([]))
+})
+
+describe('fieldsPhrase', () => {
+  it('names one field', () => expect(fieldsPhrase(['amount'])).toBe('amount'))
+
+  it('joins two fields with "and"', () =>
+    expect(fieldsPhrase(['description', 'amount'])).toBe('description and amount'))
+
+  it('joins three fields with a comma and "and"', () =>
+    expect(fieldsPhrase(['description', 'amount', 'currency'])).toBe('description, amount and currency'))
 })
