@@ -131,7 +131,7 @@ export function NavContent({
               >
                 <span className="truncate">{g.name}</span>
                 <span
-                  className={`text-xs font-medium ml-2 flex-shrink-0 ${
+                  className={`text-xs font-medium tabular-nums ml-2 flex-shrink-0 ${
                     g.netBalance.amount >= 0 ? 'text-positive' : 'text-negative'
                   }`}
                 >

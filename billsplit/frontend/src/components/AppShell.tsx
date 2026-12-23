@@ -15,11 +15,16 @@ export type ShellContext = {
   userId: string
   favouriteGroupId: string
   preferencesLoaded: boolean
+  groups: Group[]
+  /** True after the first group load completes or fails. */
+  groupsLoaded: boolean
+  openCreateGroup: () => void
 }
 
 export default function AppShell() {
   const [groups, setGroups] = useState<Group[]>([])
   const [me, setMe] = useState<Me | null>(null)
+  const [groupsLoaded, setGroupsLoaded] = useState(false)
   const [favouriteGroupId, setFavouriteGroupId] = useState('')
   const [preferencesLoaded, setPreferencesLoaded] = useState(false)
   const [showCreateGroup, setShowCreateGroup] = useState(false)
@@ -42,6 +47,8 @@ export default function AppShell() {
       setGroups(list ?? [])
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to load groups')
+    } finally {
+      setGroupsLoaded(true)
     }
   }
 
@@ -103,6 +110,10 @@ export default function AppShell() {
       .catch(() => toast.error('Failed to copy'))
   }
 
+  function openCreateGroup() {
+    setShowCreateGroup(true)
+  }
+
   const navProps: NavProps = {
     groups,
     activeGroupId,
@@ -112,7 +123,7 @@ export default function AppShell() {
     canInvite: canInvite(me),
     canManageUsers: me?.isAdmin ?? false,
     onManageUsers: () => setShowManageUsers(true),
-    onNewGroup: () => setShowCreateGroup(true),
+    onNewGroup: openCreateGroup,
     onLogout: handleLogout,
     showInvitePanel,
     onToggleInvitePanel: () => { setShowInvitePanel(v => !v); setInviteCode('') },
@@ -142,7 +153,15 @@ export default function AppShell() {
       {/* The top bar covers the top inset below md, and the sidebar covers the left inset from md. */}
       <main className="flex-1 min-w-0 overflow-y-auto pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] md:pt-[env(safe-area-inset-top)] md:pl-0">
         <Outlet
-          context={{ reloadGroups, userId, favouriteGroupId, preferencesLoaded } satisfies ShellContext}
+          context={{
+            reloadGroups,
+            userId,
+            favouriteGroupId,
+            preferencesLoaded,
+            groups,
+            groupsLoaded,
+            openCreateGroup,
+          } satisfies ShellContext}
         />
       </main>
 

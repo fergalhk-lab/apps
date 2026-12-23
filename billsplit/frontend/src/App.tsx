@@ -7,6 +7,7 @@ import Login from '@/pages/Login'
 import Register from '@/pages/Register'
 import AppShell from '@/components/AppShell'
 import GroupDetail from '@/pages/GroupDetail'
+import GroupIndex from '@/pages/GroupIndex'
 import HomeRedirect from '@/components/HomeRedirect'
 
 function ProtectedRoute() {
@@ -24,7 +25,7 @@ export default function App() {
           <Route element={<ProtectedRoute />}>
             <Route element={<AppShell />}>
               <Route index element={<HomeRedirect />} />
-              <Route path="/groups" element={<div className="p-8 text-muted-foreground">Select a group from the sidebar.</div>} />
+              <Route path="/groups" element={<GroupIndex />} />
               <Route path="/groups/:groupId" element={<GroupDetail />} />
             </Route>
           </Route>

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useParams, useOutletContext, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import { ChevronDown } from 'lucide-react'
+import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
 import { api, type Group, type GroupEvent, type Settlement } from '@/api'
 import { memberName } from '@/lib/members'
 import { formatMoney, formatSigned } from '@/lib/money'
@@ -22,11 +22,23 @@ export default function GroupDetail() {
   return <GroupPage key={groupId} groupId={groupId!} />
 }
 
+/** The arrow between the payer and the payee. Screen readers read it as "to". */
+function ArrowTo() {
+  // `relative` keeps the absolutely positioned hidden text inside the scroll container.
+  return (
+    <span className="relative mx-1 text-muted-foreground">
+      <ArrowRight className="inline h-3 w-3" aria-hidden="true" />
+      <span className="sr-only">to</span>
+    </span>
+  )
+}
+
 function GroupPage({ groupId }: { groupId: string }) {
   const { reloadGroups, userId } = useOutletContext<ShellContext>()
   const [group, setGroup] = useState<Group | null>(null)
   const [groupError, setGroupError] = useState<string | null>(null)
   const [events, setEvents] = useState<GroupEvent[]>([])
+  const [eventsStatus, setEventsStatus] = useState<'loading' | 'loaded' | 'failed'>('loading')
   const [total, setTotal] = useState(0)
   const [offset, setOffset] = useState(0)
   const [expandedId, setExpandedId] = useState<string | null>(null)
@@ -67,6 +79,7 @@ function GroupPage({ groupId }: { groupId: string }) {
     if (!mounted.current) return
     const request = ++latestEventsRequest.current
     const isOutdated = () => !mounted.current || request !== latestEventsRequest.current
+    setEventsStatus(status => (status === 'failed' ? 'loading' : status))
     try {
       const res = await api.getExpenses(groupId, LIMIT, newOffset)
       if (isOutdated()) return
@@ -80,8 +93,10 @@ function GroupPage({ groupId }: { groupId: string }) {
       setTotal(newTotal)
       setOffset(newOffset)
       setExpandedId(null)
+      setEventsStatus('loaded')
     } catch (err) {
       if (isOutdated()) return
+      setEventsStatus('failed')
       toast.error(err instanceof Error ? err.message : 'Failed to load expenses')
     }
   }
@@ -206,7 +221,7 @@ function GroupPage({ groupId }: { groupId: string }) {
                   <div key={i} className="flex justify-between items-center gap-3">
                     <div className="min-w-0 break-words text-sm">
                       <span className="font-medium">{nameOf(s.from)}</span>{' '}
-                      <span className="text-muted-foreground mx-1">→</span>{' '}
+                      <ArrowTo />{' '}
                       <span className="font-medium">{nameOf(s.to)}</span>
                     </div>
                     <div className="flex shrink-0 items-center gap-3">
@@ -237,7 +252,14 @@ function GroupPage({ groupId }: { groupId: string }) {
             <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider">History</h2>
 
             {events.length === 0 && (
-              <p className="text-sm text-muted-foreground py-4 text-center">No transactions yet.</p>
+              <p
+                role={eventsStatus === 'failed' ? 'alert' : undefined}
+                className="text-sm text-muted-foreground py-4 text-center"
+              >
+                {eventsStatus === 'loading' && 'Loading...'}
+                {eventsStatus === 'loaded' && 'No transactions yet.'}
+                {eventsStatus === 'failed' && 'Could not load the history.'}
+              </p>
             )}
 
             {events.map(e => {
@@ -273,7 +295,7 @@ function GroupPage({ groupId }: { groupId: string }) {
                         {expanded && (
                           <>
                             {e.originalExpense && (
-                              <p className="text-xs text-muted-foreground">
+                              <p className="text-xs tabular-nums text-muted-foreground">
                                 Original: {formatMoney(e.originalExpense)}
                               </p>
                             )}
@@ -303,7 +325,7 @@ function GroupPage({ groupId }: { groupId: string }) {
                       <div className="min-w-0 break-words">
                         <p className="font-medium text-sm">Settlement</p>
                         <p className="text-xs text-muted-foreground">
-                          {nameOf(e.from!)} → {nameOf(e.to!)} · {new Date(e.createdAt).toLocaleDateString()}
+                          {nameOf(e.from!)} <ArrowTo /> {nameOf(e.to!)} · {new Date(e.createdAt).toLocaleDateString()}
                         </p>
                       </div>
                       <p className="shrink-0 whitespace-nowrap tabular-nums font-semibold text-sm">{e.amount && formatMoney(e.amount)}</p>
@@ -319,7 +341,10 @@ function GroupPage({ groupId }: { groupId: string }) {
             <div className="flex items-center gap-2">
               <div className="flex-1">
                 {hasPrevPage && (
-                  <Button variant="outline" size="sm" onClick={() => loadEvents(offset - LIMIT)}>← Prev</Button>
+                  <Button variant="outline" size="sm" onClick={() => loadEvents(offset - LIMIT)}>
+                    <ChevronLeft className="mr-1 h-4 w-4" aria-hidden="true" />
+                    Prev
+                  </Button>
                 )}
               </div>
               <span className="text-sm text-muted-foreground tabular-nums">
@@ -327,7 +352,10 @@ function GroupPage({ groupId }: { groupId: string }) {
               </span>
               <div className="flex flex-1 justify-end">
                 {hasNextPage && (
-                  <Button variant="outline" size="sm" onClick={() => loadEvents(offset + LIMIT)}>Next →</Button>
+                  <Button variant="outline" size="sm" onClick={() => loadEvents(offset + LIMIT)}>
+                    Next
+                    <ChevronRight className="ml-1 h-4 w-4" aria-hidden="true" />
+                  </Button>
                 )}
               </div>
             </div>
@@ -350,7 +378,12 @@ function GroupPage({ groupId }: { groupId: string }) {
       {expenseToCancel && (
         <ConfirmDialog
           title="Cancel this expense?"
-          description={`This removes "${expenseToCancel.description}" (${expenseToCancel.amount && formatMoney(expenseToCancel.amount)}) from the group and updates the balances.`}
+          description={[
+            'This removes',
+            expenseToCancel.description ? `"${expenseToCancel.description}"` : 'this expense',
+            expenseToCancel.amount && `(${formatMoney(expenseToCancel.amount)})`,
+            'from the group and updates the balances.',
+          ].filter(Boolean).join(' ')}
           confirmLabel="Cancel expense"
           cancelLabel="Keep expense"
           destructive
