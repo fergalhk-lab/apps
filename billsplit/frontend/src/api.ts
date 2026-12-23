@@ -107,6 +107,13 @@ export type CurrenciesResponse = {
   updatedAt: string
 }
 
+export type FXAdminResponse = {
+  base: string
+  rates: Record<string, number>
+  providerUpdatedAt: string
+  syncedAt: string | null
+}
+
 export type ExpenseImageInference = {
   amount?: string
   currency?: string
@@ -193,6 +200,8 @@ export const api = {
   generateInvite: () => request<{ code: string }>('POST', '/invites'),
 
   getCurrencies: () => request<CurrenciesResponse>('GET', '/currencies'),
+
+  getFXAdmin: () => request<FXAdminResponse>('GET', '/admin/fxrates'),
 
   setPreferences: (prefs: UserPreferences) => request<UserPreferences>('PUT', '/preferences', prefs),
 
