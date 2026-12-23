@@ -7,6 +7,11 @@ import (
 	"github.com/fergalhk-lab/apps/billsplit/internal/domain/money"
 )
 
+// Permissions lists the extra actions an admin lets a user take.
+type Permissions struct {
+	Invite bool `json:"invite"`
+}
+
 type User struct {
 	ID               string   `json:"id"`
 	Username         string   `json:"username"`
@@ -15,6 +20,8 @@ type User struct {
 	GoogleSub        string   `json:"googleSub,omitempty"`
 	GoogleEmail      string   `json:"googleEmail,omitempty"`
 	FavouriteGroupID string   `json:"favouriteGroupId,omitempty"`
+
+	Permissions Permissions `json:"permissions"`
 }
 
 type Invite struct {
@@ -40,6 +47,8 @@ type UserSummary struct {
 	ID       string `json:"id"`
 	Username string `json:"username"`
 	IsAdmin  bool   `json:"isAdmin"`
+
+	Permissions Permissions `json:"permissions"`
 }
 
 type EventType string

@@ -77,7 +77,7 @@ func (a *AuthService) ListUsers(ctx context.Context) ([]domain.UserSummary, erro
 	}
 	result := make([]domain.UserSummary, len(ud.Users))
 	for i, u := range ud.Users {
-		result[i] = domain.UserSummary{ID: u.ID, Username: u.Username, IsAdmin: u.IsAdmin}
+		result[i] = domain.UserSummary{ID: u.ID, Username: u.Username, IsAdmin: u.IsAdmin, Permissions: u.Permissions}
 	}
 	return result, nil
 }
