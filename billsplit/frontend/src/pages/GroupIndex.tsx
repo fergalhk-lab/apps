@@ -6,11 +6,22 @@ import { Button } from '@/components/ui/button'
 import { type ShellContext } from '@/components/AppShell'
 
 export default function GroupIndex() {
-  const { groups, groupsLoaded, openCreateGroup } = useOutletContext<ShellContext>()
+  const { groups, groupsLoaded, groupsLoadFailed, reloadGroups, openCreateGroup } =
+    useOutletContext<ShellContext>()
 
   if (!groupsLoaded) return <div className="p-4 sm:p-6 text-muted-foreground">Loading...</div>
 
   const hasGroups = groups.length > 0
+
+  // A list from an earlier load stays on the page if a later load fails.
+  if (!hasGroups && groupsLoadFailed) {
+    return (
+      <div className="p-4 sm:p-6 max-w-2xl mx-auto space-y-3">
+        <p role="alert" className="text-muted-foreground">Could not load your groups.</p>
+        <Button variant="outline" onClick={reloadGroups}>Try again</Button>
+      </div>
+    )
+  }
 
   return (
     <div className="p-4 sm:p-6 max-w-2xl mx-auto space-y-4">

@@ -18,6 +18,8 @@ export type ShellContext = {
   groups: Group[]
   /** True after the first group load completes or fails. */
   groupsLoaded: boolean
+  /** True if the most recent group load failed. */
+  groupsLoadFailed: boolean
   openCreateGroup: () => void
 }
 
@@ -25,6 +27,7 @@ export default function AppShell() {
   const [groups, setGroups] = useState<Group[]>([])
   const [me, setMe] = useState<Me | null>(null)
   const [groupsLoaded, setGroupsLoaded] = useState(false)
+  const [groupsLoadFailed, setGroupsLoadFailed] = useState(false)
   const [favouriteGroupId, setFavouriteGroupId] = useState('')
   const [preferencesLoaded, setPreferencesLoaded] = useState(false)
   const [showCreateGroup, setShowCreateGroup] = useState(false)
@@ -45,7 +48,9 @@ export default function AppShell() {
     try {
       const list = await api.getGroups()
       setGroups(list ?? [])
+      setGroupsLoadFailed(false)
     } catch (err) {
+      setGroupsLoadFailed(true)
       toast.error(err instanceof Error ? err.message : 'Failed to load groups')
     } finally {
       setGroupsLoaded(true)
@@ -160,6 +165,7 @@ export default function AppShell() {
             preferencesLoaded,
             groups,
             groupsLoaded,
+            groupsLoadFailed,
             openCreateGroup,
           } satisfies ShellContext}
         />
