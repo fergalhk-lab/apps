@@ -3,7 +3,7 @@ import { Navigate, useOutletContext } from 'react-router-dom'
 import { type ShellContext } from '@/components/AppShell'
 
 export default function HomeRedirect() {
-  const { favouriteGroupId, configLoaded } = useOutletContext<ShellContext>()
-  if (!configLoaded) return null
+  const { favouriteGroupId, preferencesLoaded } = useOutletContext<ShellContext>()
+  if (!preferencesLoaded) return null
   return <Navigate replace to={favouriteGroupId ? `/groups/${favouriteGroupId}` : '/groups'} />
 }

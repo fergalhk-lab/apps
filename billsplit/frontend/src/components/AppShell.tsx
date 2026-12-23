@@ -11,13 +11,13 @@ export type ShellContext = {
   reloadGroups: () => void
   userId: string
   favouriteGroupId: string
-  configLoaded: boolean
+  preferencesLoaded: boolean
 }
 
 export default function AppShell() {
   const [groups, setGroups] = useState<Group[]>([])
   const [favouriteGroupId, setFavouriteGroupId] = useState('')
-  const [configLoaded, setConfigLoaded] = useState(false)
+  const [preferencesLoaded, setPreferencesLoaded] = useState(false)
   const [showCreateGroup, setShowCreateGroup] = useState(false)
   const [showInvitePanel, setShowInvitePanel] = useState(false)
   const [inviteIsAdmin, setInviteIsAdmin] = useState(false)
@@ -40,21 +40,21 @@ export default function AppShell() {
     }
   }
 
-  async function loadConfig() {
+  async function loadPreferences() {
     try {
-      const cfg = await api.getConfig()
-      setFavouriteGroupId(cfg.favouriteGroupID)
+      const prefs = await api.getPreferences()
+      setFavouriteGroupId(prefs.favouriteGroupID)
     } catch {
       // The favourite is optional, so keep the current state without a toast.
     } finally {
-      setConfigLoaded(true)
+      setPreferencesLoaded(true)
     }
   }
 
   // The server clears the favourite on delete and leave, so reload it with the groups.
   function reloadGroups() {
     loadGroups()
-    loadConfig()
+    loadPreferences()
   }
 
   useEffect(() => {
@@ -64,10 +64,10 @@ export default function AppShell() {
 
   async function handleToggleFavourite(groupId: string) {
     try {
-      const cfg = await api.setConfig({
+      const prefs = await api.setPreferences({
         favouriteGroupID: groupId === favouriteGroupId ? '' : groupId,
       })
-      setFavouriteGroupId(cfg.favouriteGroupID)
+      setFavouriteGroupId(prefs.favouriteGroupID)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to set favourite group')
     }
@@ -126,7 +126,7 @@ export default function AppShell() {
 
       <main className="flex-1 overflow-y-auto">
         <Outlet
-          context={{ reloadGroups, userId, favouriteGroupId, configLoaded } satisfies ShellContext}
+          context={{ reloadGroups, userId, favouriteGroupId, preferencesLoaded } satisfies ShellContext}
         />
       </main>
 

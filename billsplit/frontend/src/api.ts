@@ -89,7 +89,7 @@ export type EventsResponse = {
 
 export type UserSummary = { id: string; username: string }
 
-export type UserConfig = { favouriteGroupID: string }
+export type UserPreferences = { favouriteGroupID: string }
 
 export type CurrenciesResponse = {
   base: string
@@ -180,9 +180,9 @@ export const api = {
 
   getCurrencies: () => request<CurrenciesResponse>('GET', '/currencies'),
 
-  getConfig: () => request<UserConfig>('GET', '/config'),
+  getPreferences: () => request<UserPreferences>('GET', '/preferences'),
 
-  setConfig: (cfg: UserConfig) => request<UserConfig>('PUT', '/config', cfg),
+  setPreferences: (prefs: UserPreferences) => request<UserPreferences>('PUT', '/preferences', prefs),
 
   inferExpenseImage: (image: string) =>
     request<ExpenseImageInference>('POST', '/inference/expense-image', { image }),

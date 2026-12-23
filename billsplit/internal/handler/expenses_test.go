@@ -60,7 +60,7 @@ func newTestRouterWithFXRates(t *testing.T, rates map[string]float64) (http.Hand
 		Expenses:    service.NewExpenseService(st, time.Hour, zaptest.NewLogger(t)),
 		Settlements: service.NewSettlementService(st, zaptest.NewLogger(t)),
 		Invites:     invites,
-		Config:      service.NewConfigService(st, zaptest.NewLogger(t)),
+		Preferences: service.NewPreferencesService(st, zaptest.NewLogger(t)),
 		FXRates:     fxCache,
 	}
 	return handler.NewRouter(svc, zaptest.NewLogger(t), false, "test-client-id"), groupID
