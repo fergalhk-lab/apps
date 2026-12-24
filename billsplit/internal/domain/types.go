@@ -9,7 +9,8 @@ import (
 
 // Permissions lists the extra actions an admin lets a user take.
 type Permissions struct {
-	Invite bool `json:"invite"`
+	Invite   bool `json:"invite"`
+	ManageFX bool `json:"manageFX"`
 }
 
 type User struct {

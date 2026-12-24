@@ -20,13 +20,14 @@ type Capabilities struct {
 }
 
 // capabilitiesOf applies the permission rules to a user. Admins can take every
-// action. Other users can create invites only if they have that permission.
+// action. Other users can create invites or use the FX admin panel only if they
+// have that permission.
 func capabilitiesOf(u domain.User) Capabilities {
 	return Capabilities{
 		Invite:       u.IsAdmin || u.Permissions.Invite,
 		ManageUsers:  u.IsAdmin,
 		SetAdmin:     u.IsAdmin,
-		ManageFX:     u.IsAdmin,
+		ManageFX:     u.IsAdmin || u.Permissions.ManageFX,
 		ManageGroups: u.IsAdmin,
 	}
 }

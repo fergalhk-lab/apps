@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fergalhk-lab/apps/billsplit/internal/domain"
 	"github.com/fergalhk-lab/apps/billsplit/internal/fxrates"
 	"github.com/fergalhk-lab/apps/billsplit/internal/handler"
 	"github.com/fergalhk-lab/apps/billsplit/internal/store"
@@ -98,6 +99,20 @@ func TestFXAdmin_NonAdminGets403(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, rr.Code)
 	assert.NotContains(t, rr.Body.String(), "rates")
 	assert.NotContains(t, rr.Body.String(), "syncedAt")
+}
+
+func TestFXAdmin_UserWithPermission(t *testing.T) {
+	router, st := newFXAdminTestRouter(t)
+	writeRates(t, st, storedRates(0.9))
+	admin, _ := loginAs(t, router, "admin")
+	bob, bobID := loginAs(t, router, "bob")
+
+	setUserPermissions(t, router, admin, bobID, domain.Permissions{ManageFX: true})
+	assert.Equal(t, map[string]float64{"USD": 1, "EUR": 0.9}, ratesFrom(t, router, fxAdminPath, bob))
+
+	setUserPermissions(t, router, admin, bobID, domain.Permissions{})
+	rr := serve(router, http.MethodGet, fxAdminPath, "", bob)
+	assert.Equal(t, http.StatusForbidden, rr.Code)
 }
 
 func TestFXAdmin_NoSessionGets401(t *testing.T) {
