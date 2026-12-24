@@ -208,6 +208,9 @@ func TestSetPermissions_PatchKeepsOtherFlag(t *testing.T) {
 	assert.Equal(t, http.StatusOK, rr.Code)
 	assert.JSONEq(t, `{"invite":true,"manageFX":true}`, rr.Body.String())
 
+	permissions := listUserPermissions(t, router, admin)
+	assert.Equal(t, map[string]any{"invite": true, "manageFX": true}, permissions["bob"])
+
 	rr = serve(router, http.MethodPatch, path, `{"invite":false}`, admin)
 	assert.Equal(t, http.StatusOK, rr.Code)
 	assert.JSONEq(t, `{"invite":false,"manageFX":true}`, rr.Body.String())
@@ -235,14 +238,11 @@ func TestMe_RequiresAuth(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, rr.Code)
 }
 
-func TestListUsers_IncludesPermissions(t *testing.T) {
-	router := newPermissionsTestRouter(t)
-	admin, _ := loginAs(t, router, "admin")
-	bob, bobID := loginAs(t, router, "bob")
-	setInvitePermission(t, router, admin, bobID, true)
-
-	rr := serve(router, http.MethodGet, "/api/users", "", bob)
-	require.Equal(t, http.StatusOK, rr.Code)
+// listUserPermissions returns each user's permissions from GET /api/users, keyed by username.
+func listUserPermissions(t *testing.T, router http.Handler, cookie *http.Cookie) map[any]any {
+	t.Helper()
+	rr := serve(router, http.MethodGet, "/api/users", "", cookie)
+	require.Equal(t, http.StatusOK, rr.Code, "list users: %s", rr.Body.String())
 	var resp struct {
 		Users []map[string]any `json:"users"`
 	}
@@ -251,6 +251,16 @@ func TestListUsers_IncludesPermissions(t *testing.T) {
 	for _, u := range resp.Users {
 		permissions[u["username"]] = u["permissions"]
 	}
+	return permissions
+}
+
+func TestListUsers_IncludesPermissions(t *testing.T) {
+	router := newPermissionsTestRouter(t)
+	admin, _ := loginAs(t, router, "admin")
+	bob, bobID := loginAs(t, router, "bob")
+	setInvitePermission(t, router, admin, bobID, true)
+
+	permissions := listUserPermissions(t, router, bob)
 	assert.Equal(t, map[string]any{"invite": true, "manageFX": false}, permissions["bob"])
 }
 
