@@ -52,7 +52,7 @@ export default function ManageUsersDialog({ currentUserId, onClose }: Props) {
   async function setPermission(user: UserSummary, key: keyof Permissions, value: boolean) {
     setPendingIds(prev => [...prev, user.id])
     try {
-      const permissions = await api.setUserPermissions(user.id, { ...user.permissions, [key]: value })
+      const permissions = await api.setUserPermissions(user.id, { [key]: value })
       setUsers(prev => prev.map(u => (u.id === user.id ? { ...u, permissions } : u)))
     } catch (err) {
       toast.error(errorMessage(err, 'Failed to update permissions'))
