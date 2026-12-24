@@ -12,6 +12,15 @@ apps:
         run: go test -v ./billsplit/...
       - name: frontend
         run: npm --prefix billsplit/frontend ci && npm --prefix billsplit/frontend test
+    releaseSteps:
+      - repository: github.com/fergalhk-lab/core-infrastructure
+        updateStrategy: PULL_REQUEST
+        steps:
+          - name: set image tag
+            yamlPatch:
+              path: compute/deployments/apps/billsplit/values.yaml
+              key: '.services[] | select(.name == "billsplit") | .image.tag'
+              value: "${GITHUB_SHA}"
   - name: capi-bootstrapper
     path: capi-bootstrapper/
     image: 740994137039.dkr.ecr.eu-west-1.amazonaws.com/capi-bootstrapper
@@ -22,9 +31,31 @@ apps:
         run: KUBEBUILDER_ASSETS="$(setup-envtest use 1.35.0 -p path)" go test -v ./capi-bootstrapper/...
       - name: generate
         run: go generate ./capi-bootstrapper/... && git status --porcelain -- capi-bootstrapper/ && test -z "$(git status --porcelain -- capi-bootstrapper/)"
+    releaseSteps:
+      - repository: github.com/fergalhk-lab/core-infrastructure
+        updateStrategy: PULL_REQUEST
+        steps:
+          - name: set image tag
+            yamlPatch:
+              path: compute/deployments/management/capi-bootstrapper/values.yaml
+              key: .image.tag
+              value: "${GITHUB_SHA}"
+          - name: sync CRDs
+            syncDirectory:
+              source: capi-bootstrapper/config/crd/
+              destination: compute/charts/capi-bootstrapper/crds/
   - name: firewall-sync
     path: firewall-sync/
     image: 740994137039.dkr.ecr.eu-west-1.amazonaws.com/firewall-sync
     tests:
       - name: go
         run: go test -v ./firewall-sync/...
+    releaseSteps:
+      - repository: github.com/fergalhk-lab/core-infrastructure
+        updateStrategy: PULL_REQUEST
+        steps:
+          - name: set image tag
+            yamlPatch:
+              path: compute/deployments/management/firewall-sync/values.yaml
+              key: '.application.cronJobs[] | select(.name == "sync-management") | .image.tag'
+              value: "${GITHUB_SHA}"
