@@ -13,6 +13,29 @@ type Permissions struct {
 	ManageFX bool `json:"manageFX"`
 }
 
+// PermissionsPatch is a change to a user's Permissions. A nil field means
+// "do not change".
+type PermissionsPatch struct {
+	Invite   *bool `json:"invite"`
+	ManageFX *bool `json:"manageFX"`
+}
+
+// IsEmpty reports whether the patch changes nothing.
+func (p PermissionsPatch) IsEmpty() bool {
+	return p.Invite == nil && p.ManageFX == nil
+}
+
+// Apply returns a copy of to with the changes in the patch.
+func (p PermissionsPatch) Apply(to Permissions) Permissions {
+	if p.Invite != nil {
+		to.Invite = *p.Invite
+	}
+	if p.ManageFX != nil {
+		to.ManageFX = *p.ManageFX
+	}
+	return to
+}
+
 type User struct {
 	ID               string   `json:"id"`
 	Username         string   `json:"username"`

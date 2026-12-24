@@ -29,8 +29,14 @@ func meHandler(users *service.UserService, logger *zap.Logger) http.HandlerFunc 
 
 func setPermissionsHandler(users *service.UserService, logger *zap.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req domain.Permissions
+		// A patch with no permission is a client error. Without this check, an
+		// empty body succeeds and changes nothing.
+		var req domain.PermissionsPatch
 		if !decodeOrBadRequest(w, r, &req) {
+			return
+		}
+		if req.IsEmpty() {
+			writeError(w, http.StatusBadRequest, "at least one permission is required")
 			return
 		}
 		permissions, err := users.SetPermissions(r.Context(), r.PathValue("id"), req)

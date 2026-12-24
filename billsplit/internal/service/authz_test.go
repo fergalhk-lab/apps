@@ -27,7 +27,7 @@ func TestAuthZInvite(t *testing.T) {
 	alice, err := auth.RegisterWithGoogle(ctx, "alice", "alice", code)
 	require.NoError(t, err)
 	ids := registerUsers(t, auth, invites, "bob", "carol")
-	_, err = users.SetPermissions(ctx, ids["bob"], domain.Permissions{Invite: true})
+	_, err = users.SetPermissions(ctx, ids["bob"], domain.PermissionsPatch{Invite: new(true)})
 	require.NoError(t, err)
 
 	for _, tc := range []struct {
@@ -92,7 +92,7 @@ func TestAuthZManageUsers(t *testing.T) {
 	alice, err := auth.RegisterWithGoogle(ctx, "alice", "alice", code)
 	require.NoError(t, err)
 	ids := registerUsers(t, auth, invites, "bob", "carol")
-	_, err = users.SetPermissions(ctx, ids["bob"], domain.Permissions{Invite: true})
+	_, err = users.SetPermissions(ctx, ids["bob"], domain.PermissionsPatch{Invite: new(true)})
 	require.NoError(t, err)
 
 	for _, tc := range []struct {
@@ -145,7 +145,7 @@ func TestAuthZManageFXAndGroups(t *testing.T) {
 	alice, err := auth.RegisterWithGoogle(ctx, "alice", "alice", code)
 	require.NoError(t, err)
 	ids := registerUsers(t, auth, invites, "bob", "carol")
-	_, err = users.SetPermissions(ctx, ids["bob"], domain.Permissions{Invite: true})
+	_, err = users.SetPermissions(ctx, ids["bob"], domain.PermissionsPatch{Invite: new(true)})
 	require.NoError(t, err)
 
 	for _, check := range []struct {
@@ -188,9 +188,9 @@ func TestAuthZManageFXPermission(t *testing.T) {
 	_, err = auth.RegisterWithGoogle(ctx, "alice", "alice", code)
 	require.NoError(t, err)
 	ids := registerUsers(t, auth, invites, "bob", "carol")
-	_, err = users.SetPermissions(ctx, ids["bob"], domain.Permissions{ManageFX: true})
+	_, err = users.SetPermissions(ctx, ids["bob"], domain.PermissionsPatch{ManageFX: new(true)})
 	require.NoError(t, err)
-	_, err = users.SetPermissions(ctx, ids["carol"], domain.Permissions{Invite: true})
+	_, err = users.SetPermissions(ctx, ids["carol"], domain.PermissionsPatch{Invite: new(true)})
 	require.NoError(t, err)
 
 	// bob: only ManageFX
@@ -290,7 +290,7 @@ func TestAuthZSetAdmin(t *testing.T) {
 	alice, err := auth.RegisterWithGoogle(ctx, "alice", "alice", code)
 	require.NoError(t, err)
 	ids := registerUsers(t, auth, invites, "bob", "carol")
-	_, err = users.SetPermissions(ctx, ids["bob"], domain.Permissions{Invite: true})
+	_, err = users.SetPermissions(ctx, ids["bob"], domain.PermissionsPatch{Invite: new(true)})
 	require.NoError(t, err)
 
 	for _, tc := range []struct {

@@ -56,7 +56,7 @@ func setUserPermissions(t *testing.T, router http.Handler, admin *http.Cookie, u
 	t.Helper()
 	body, err := json.Marshal(p)
 	require.NoError(t, err)
-	rr := serve(router, http.MethodPut, "/api/users/"+userID+"/permissions", string(body), admin)
+	rr := serve(router, http.MethodPatch, "/api/users/"+userID+"/permissions", string(body), admin)
 	require.Equal(t, http.StatusOK, rr.Code, "set permissions: %s", rr.Body.String())
 	require.JSONEq(t, string(body), rr.Body.String())
 }
@@ -155,12 +155,12 @@ func TestSetPermissions_NonAdminGets403(t *testing.T) {
 	_, carolID := loginAs(t, router, "carol")
 	path := "/api/users/" + carolID + "/permissions"
 
-	rr := serve(router, http.MethodPut, path, `{"invite":true}`, bob)
+	rr := serve(router, http.MethodPatch, path, `{"invite":true}`, bob)
 	assert.Equal(t, http.StatusForbidden, rr.Code)
 
 	// The invite permission does not let a user grant permissions.
 	setInvitePermission(t, router, admin, bobID, true)
-	rr = serve(router, http.MethodPut, path, `{"invite":true}`, bob)
+	rr = serve(router, http.MethodPatch, path, `{"invite":true}`, bob)
 	assert.Equal(t, http.StatusForbidden, rr.Code)
 }
 
@@ -168,7 +168,7 @@ func TestSetPermissions_UnknownUserGets404(t *testing.T) {
 	router := newPermissionsTestRouter(t)
 	admin, _ := loginAs(t, router, "admin")
 
-	rr := serve(router, http.MethodPut, "/api/users/no-such-id/permissions", `{"invite":true}`, admin)
+	rr := serve(router, http.MethodPatch, "/api/users/no-such-id/permissions", `{"invite":true}`, admin)
 	assert.Equal(t, http.StatusNotFound, rr.Code)
 	assert.JSONEq(t, `{"error":"user not found"}`, rr.Body.String())
 }
@@ -178,23 +178,39 @@ func TestSetPermissions_InvalidBodyGets400(t *testing.T) {
 	admin, _ := loginAs(t, router, "admin")
 	_, bobID := loginAs(t, router, "bob")
 
-	rr := serve(router, http.MethodPut, "/api/users/"+bobID+"/permissions", `not json`, admin)
+	rr := serve(router, http.MethodPatch, "/api/users/"+bobID+"/permissions", `not json`, admin)
 	assert.Equal(t, http.StatusBadRequest, rr.Code)
 	assert.JSONEq(t, `{"error":"invalid request body"}`, rr.Body.String())
 }
 
-func TestSetPermissions_EmptyObjectClears(t *testing.T) {
+func TestSetPermissions_EmptyObjectGets400(t *testing.T) {
 	router := newPermissionsTestRouter(t)
 	admin, _ := loginAs(t, router, "admin")
 	bob, bobID := loginAs(t, router, "bob")
 	setInvitePermission(t, router, admin, bobID, true)
 
-	rr := serve(router, http.MethodPut, "/api/users/"+bobID+"/permissions", `{}`, admin)
-	assert.Equal(t, http.StatusOK, rr.Code)
-	assert.JSONEq(t, `{"invite":false,"manageFX":false}`, rr.Body.String())
+	rr := serve(router, http.MethodPatch, "/api/users/"+bobID+"/permissions", `{}`, admin)
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+	assert.JSONEq(t, `{"error":"at least one permission is required"}`, rr.Body.String())
 
-	rr = serve(router, http.MethodPost, "/api/invites", "", bob)
-	assert.Equal(t, http.StatusForbidden, rr.Code)
+	// The request changed nothing.
+	inviteCodeFrom(t, serve(router, http.MethodPost, "/api/invites", "", bob))
+}
+
+func TestSetPermissions_PatchKeepsOtherFlag(t *testing.T) {
+	router := newPermissionsTestRouter(t)
+	admin, _ := loginAs(t, router, "admin")
+	_, bobID := loginAs(t, router, "bob")
+	setUserPermissions(t, router, admin, bobID, domain.Permissions{ManageFX: true})
+	path := "/api/users/" + bobID + "/permissions"
+
+	rr := serve(router, http.MethodPatch, path, `{"invite":true}`, admin)
+	assert.Equal(t, http.StatusOK, rr.Code)
+	assert.JSONEq(t, `{"invite":true,"manageFX":true}`, rr.Body.String())
+
+	rr = serve(router, http.MethodPatch, path, `{"invite":false}`, admin)
+	assert.Equal(t, http.StatusOK, rr.Code)
+	assert.JSONEq(t, `{"invite":false,"manageFX":true}`, rr.Body.String())
 }
 
 func TestMe_ReturnsProfile(t *testing.T) {
@@ -341,7 +357,7 @@ func TestSetAdmin_RemovalAppliesToExistingSession(t *testing.T) {
 
 	setAdmin(t, router, admin, bobID, false)
 
-	rr := serve(router, http.MethodPut, "/api/users/"+carolID+"/permissions", `{"invite":true}`, bob)
+	rr := serve(router, http.MethodPatch, "/api/users/"+carolID+"/permissions", `{"invite":true}`, bob)
 	assert.Equal(t, http.StatusForbidden, rr.Code)
 	rr = serve(router, http.MethodPut, adminPath(carolID), `{"isAdmin":true}`, bob)
 	assert.Equal(t, http.StatusForbidden, rr.Code)

@@ -65,7 +65,7 @@ func TestMe_Capabilities(t *testing.T) {
 	ctx := context.Background()
 	adminID := registerAdmin(t, s)
 	ids := registerUsers(t, s.auth, s.invites, "bob", "carol")
-	_, err := s.users.SetPermissions(ctx, ids["bob"], domain.Permissions{Invite: true})
+	_, err := s.users.SetPermissions(ctx, ids["bob"], domain.PermissionsPatch{Invite: new(true)})
 	require.NoError(t, err)
 
 	for _, tc := range []struct {
@@ -113,23 +113,35 @@ func TestMe_UnknownUser(t *testing.T) {
 	require.ErrorIs(t, err, service.ErrUserNotFound)
 }
 
-func TestSetPermissions_PersistsAndClears(t *testing.T) {
+func TestSetPermissions_PatchKeepsOtherFlag(t *testing.T) {
 	s := setupUsersTest(t)
 	ctx := context.Background()
 	ids := registerUsers(t, s.auth, s.invites, "bob")
-
-	got, err := s.users.SetPermissions(ctx, ids["bob"], domain.Permissions{Invite: true})
+	_, err := s.users.SetPermissions(ctx, ids["bob"], domain.PermissionsPatch{ManageFX: new(true)})
 	require.NoError(t, err)
-	assert.Equal(t, domain.Permissions{Invite: true}, got)
+
+	got, err := s.users.SetPermissions(ctx, ids["bob"], domain.PermissionsPatch{Invite: new(true)})
+	require.NoError(t, err)
+	assert.Equal(t, domain.Permissions{Invite: true, ManageFX: true}, got)
 	me, err := s.users.Me(ctx, ids["bob"])
 	require.NoError(t, err)
-	assert.True(t, me.Permissions.Invite)
+	assert.Equal(t, domain.Permissions{Invite: true, ManageFX: true}, me.Permissions)
+}
 
-	_, err = s.users.SetPermissions(ctx, ids["bob"], domain.Permissions{})
+func TestSetPermissions_FalseClearsOnlyThatFlag(t *testing.T) {
+	s := setupUsersTest(t)
+	ctx := context.Background()
+	ids := registerUsers(t, s.auth, s.invites, "bob")
+	got, err := s.users.SetPermissions(ctx, ids["bob"], domain.PermissionsPatch{Invite: new(true), ManageFX: new(true)})
 	require.NoError(t, err)
-	me, err = s.users.Me(ctx, ids["bob"])
+	assert.Equal(t, domain.Permissions{Invite: true, ManageFX: true}, got)
+
+	got, err = s.users.SetPermissions(ctx, ids["bob"], domain.PermissionsPatch{Invite: new(false)})
 	require.NoError(t, err)
-	assert.False(t, me.Permissions.Invite)
+	assert.Equal(t, domain.Permissions{ManageFX: true}, got)
+	me, err := s.users.Me(ctx, ids["bob"])
+	require.NoError(t, err)
+	assert.Equal(t, domain.Permissions{ManageFX: true}, me.Permissions)
 }
 
 func TestSetPermissions_KeepsOtherFields(t *testing.T) {
@@ -141,7 +153,7 @@ func TestSetPermissions_KeepsOtherFields(t *testing.T) {
 	_, err = s.preferences.SetPreferences(ctx, ids["bob"], service.UserPreferences{FavouriteGroupID: groupID})
 	require.NoError(t, err)
 
-	_, err = s.users.SetPermissions(ctx, ids["bob"], domain.Permissions{Invite: true})
+	_, err = s.users.SetPermissions(ctx, ids["bob"], domain.PermissionsPatch{Invite: new(true)})
 	require.NoError(t, err)
 
 	bob, err := s.users.Me(ctx, ids["bob"])
@@ -158,12 +170,12 @@ func TestSetPermissions_UnknownUser(t *testing.T) {
 	ctx := context.Background()
 
 	// users.json does not exist yet.
-	_, err := s.users.SetPermissions(ctx, "nobody", domain.Permissions{Invite: true})
+	_, err := s.users.SetPermissions(ctx, "nobody", domain.PermissionsPatch{Invite: new(true)})
 	require.ErrorIs(t, err, service.ErrUserNotFound)
 
 	registerUsers(t, s.auth, s.invites, "alice")
 
-	_, err = s.users.SetPermissions(ctx, "nobody", domain.Permissions{Invite: true})
+	_, err = s.users.SetPermissions(ctx, "nobody", domain.PermissionsPatch{Invite: new(true)})
 	require.ErrorIs(t, err, service.ErrUserNotFound)
 }
 
@@ -171,7 +183,7 @@ func TestListUsers_IncludesPermissions(t *testing.T) {
 	s := setupUsersTest(t)
 	ctx := context.Background()
 	ids := registerUsers(t, s.auth, s.invites, "alice", "bob")
-	_, err := s.users.SetPermissions(ctx, ids["bob"], domain.Permissions{Invite: true})
+	_, err := s.users.SetPermissions(ctx, ids["bob"], domain.PermissionsPatch{Invite: new(true)})
 	require.NoError(t, err)
 
 	summaries, err := s.auth.ListUsers(ctx)
@@ -251,7 +263,7 @@ func TestSetAdmin_KeepsPermissions(t *testing.T) {
 	ctx := context.Background()
 	adminID := registerAdmin(t, s)
 	ids := registerUsers(t, s.auth, s.invites, "bob", "carol")
-	_, err := s.users.SetPermissions(ctx, ids["bob"], domain.Permissions{Invite: true})
+	_, err := s.users.SetPermissions(ctx, ids["bob"], domain.PermissionsPatch{Invite: new(true)})
 	require.NoError(t, err)
 
 	for _, tc := range []struct {
