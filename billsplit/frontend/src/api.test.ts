@@ -100,12 +100,12 @@ describe('permissions api', () => {
   })
 
   it('setUserPermissions puts the permissions object', async () => {
-    const fetchMock = stubFetch(200, { invite: true })
-    await api.setUserPermissions('u1', { invite: true })
+    const fetchMock = stubFetch(200, { invite: true, manageFX: false })
+    await api.setUserPermissions('u1', { invite: true, manageFX: false })
     const [url, init] = fetchMock.mock.calls[0]
     expect(url).toBe('/api/users/u1/permissions')
     expect(init.method).toBe('PUT')
-    expect(JSON.parse(init.body)).toEqual({ invite: true })
+    expect(JSON.parse(init.body)).toEqual({ invite: true, manageFX: false })
   })
 
   it('setUserAdmin puts the admin flag', async () => {

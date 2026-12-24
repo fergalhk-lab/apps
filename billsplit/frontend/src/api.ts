@@ -101,7 +101,7 @@ export type EventsResponse = {
   total: number
 }
 
-export type Permissions = { invite: boolean }
+export type Permissions = { invite: boolean; manageFX: boolean }
 
 export type UserSummary = { id: string; username: string; isAdmin: boolean; permissions: Permissions }
 

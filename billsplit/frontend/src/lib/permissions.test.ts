@@ -17,10 +17,15 @@ describe('adminCell', () => {
 })
 
 describe('permissionCell', () => {
-  const user = (isAdmin: boolean, invite: boolean) => ({ isAdmin, permissions: { invite } })
+  const user = (isAdmin: boolean, invite: boolean, manageFX = false) => ({ isAdmin, permissions: { invite, manageFX } })
   it('shows the stored permission for a non-admin', () => {
     expect(permissionCell(user(false, true), 'invite', false)).toEqual({ checked: true, disabled: false })
     expect(permissionCell(user(false, false), 'invite', false)).toEqual({ checked: false, disabled: false })
+  })
+  it('reads each permission from its own key', () => {
+    const u = user(false, false, true)
+    expect(permissionCell(u, 'manageFX', false)).toEqual({ checked: true, disabled: false })
+    expect(permissionCell(u, 'invite', false)).toEqual({ checked: false, disabled: false })
   })
   it('is checked and disabled for an admin', () =>
     expect(permissionCell(user(true, false), 'invite', false)).toEqual({ checked: true, disabled: true }))

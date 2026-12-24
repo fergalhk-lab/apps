@@ -5,6 +5,7 @@ export type CellState = { checked: boolean; disabled: boolean }
 // The permission columns of the users table, in display order.
 export const PERMISSION_COLUMNS: readonly { key: keyof Permissions; header: string }[] = [
   { key: 'invite', header: 'Can invite' },
+  { key: 'manageFX', header: 'Can manage FX' },
 ]
 
 // Users cannot change their own admin role. currentUserId is null if unknown.
