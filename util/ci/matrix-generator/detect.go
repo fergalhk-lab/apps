@@ -3,8 +3,9 @@ package main
 import (
 	"context"
 	"fmt"
-	"os/exec"
 	"strings"
+
+	"github.com/fergalhk-lab/apps/util/ci/gitcli"
 )
 
 // event describes the GitHub event that triggered the workflow.
@@ -31,7 +32,7 @@ func changedFiles(ctx context.Context, repoDir string, ev event,
 		if sha == "" {
 			return nil, true, nil
 		}
-		if _, err := runGit(ctx, repoDir, "cat-file", "-e", sha+"^{commit}"); err != nil {
+		if _, err := (&gitcli.Repo{Dir: repoDir}).Run(ctx, "cat-file", "-e", sha+"^{commit}"); err != nil {
 			return nil, true, nil
 		}
 		files, err := diffNames(ctx, repoDir, sha, ev.SHA)
@@ -44,27 +45,13 @@ func changedFiles(ctx context.Context, repoDir string, ev event,
 	}
 }
 
+// diffNames lists the files that differ between revs. --no-renames lists both
+// paths of a renamed file, so a move out of an app's path counts for that app.
 func diffNames(ctx context.Context, repoDir string, revs ...string) ([]string, error) {
-	args := append([]string{"diff", "--name-only"}, revs...)
-	out, err := runGit(ctx, repoDir, args...)
+	args := append([]string{"diff", "--name-only", "--no-renames"}, revs...)
+	out, err := (&gitcli.Repo{Dir: repoDir}).Run(ctx, args...)
 	if err != nil {
 		return nil, err
 	}
-	var files []string
-	for _, line := range strings.Split(out, "\n") {
-		if line != "" {
-			files = append(files, line)
-		}
-	}
-	return files, nil
-}
-
-func runGit(ctx context.Context, repoDir string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = repoDir
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
-	}
-	return string(out), nil
+	return strings.FieldsFunc(out, func(r rune) bool { return r == '\n' }), nil
 }

@@ -1,10 +1,11 @@
-// Package github is a minimal GitHub REST client for pull requests.
+// Package github is a minimal GitHub REST client for the CI commands.
 package github
 
 import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,8 +16,7 @@ const maxErrBody = 512
 
 // PR is the subset of a pull request that the release command needs.
 type PR struct {
-	Number int
-	Body   string
+	Number int `json:"number"`
 }
 
 // Client talks to the GitHub REST API using a bearer token.
@@ -32,17 +32,14 @@ func (c *Client) FindOpen(ctx context.Context, owner, repo, branch string) (*PR,
 	q.Set("head", owner+":"+branch)
 	q.Set("state", "open")
 	path := fmt.Sprintf("/repos/%s/%s/pulls", owner, repo)
-	var out []struct {
-		Number int    `json:"number"`
-		Body   string `json:"body"`
-	}
+	var out []PR
 	if err := c.do(ctx, http.MethodGet, path, q, nil, &out); err != nil {
 		return nil, err
 	}
 	if len(out) == 0 {
 		return nil, nil
 	}
-	return &PR{Number: out[0].Number, Body: out[0].Body}, nil
+	return &out[0], nil
 }
 
 // Create opens a pull request from branch into base.
@@ -98,8 +95,11 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
-		// Do's error embeds the full URL (no headers); report only method and path.
-		return fmt.Errorf("%s %s: request failed: %w", method, path, urlErrCause(err))
+		// Do's error embeds the full URL (no headers). Report only the method and the path.
+		if ue := (*url.Error)(nil); errors.As(err, &ue) {
+			err = ue.Err
+		}
+		return fmt.Errorf("%s %s: request failed: %w", method, path, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
@@ -112,11 +112,4 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 		}
 	}
 	return nil
-}
-
-func urlErrCause(err error) error {
-	if ue, ok := err.(*url.Error); ok {
-		return ue.Err
-	}
-	return err
 }

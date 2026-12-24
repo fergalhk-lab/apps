@@ -4,36 +4,19 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/fergalhk-lab/apps/util/ci/internal/gittest"
 )
-
-func gitEnv() []string {
-	return append(os.Environ(),
-		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
-		"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com",
-		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
-	)
-}
-
-func testGit(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	cmd := exec.Command("git", args...)
-	cmd.Dir = dir
-	cmd.Env = gitEnv()
-	out, err := cmd.CombinedOutput()
-	require.NoError(t, err, string(out))
-	return string(out)
-}
 
 func newRepo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	testGit(t, dir, "init", "-b", "main")
+	gittest.Run(t, dir, "init", "-b", "main")
 	return dir
 }
 
@@ -49,10 +32,9 @@ func commit(t *testing.T, dir string, files map[string]string) string {
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
 		require.NoError(t, os.WriteFile(path, []byte(content), 0o644))
 	}
-	testGit(t, dir, "add", "-A")
-	testGit(t, dir, "commit", "-m", "c")
-	out := testGit(t, dir, "rev-parse", "HEAD")
-	return out[:len(out)-1]
+	gittest.Run(t, dir, "add", "-A")
+	gittest.Run(t, dir, "commit", "-m", "c")
+	return gittest.Run(t, dir, "rev-parse", "HEAD")
 }
 
 func lastGoodReturning(sha string, err error) func(context.Context) (string, error) {
@@ -105,9 +87,9 @@ func TestChangedFiles_PushLastGoodError(t *testing.T) {
 func TestChangedFiles_PullRequestFromMergeBase(t *testing.T) {
 	dir := newRepo(t)
 	a := commit(t, dir, map[string]string{"a/x": "1"})
-	testGit(t, dir, "checkout", "-b", "feature")
+	gittest.Run(t, dir, "checkout", "-b", "feature")
 	head := commit(t, dir, map[string]string{"f/1": "1"})
-	testGit(t, dir, "checkout", "main")
+	gittest.Run(t, dir, "checkout", "main")
 	base := commit(t, dir, map[string]string{"m/1": "1"})
 	require.NotEqual(t, a, base)
 
@@ -129,4 +111,13 @@ func TestChangedFiles_DeletedFileCounts(t *testing.T) {
 func TestChangedFiles_UnsupportedEvent(t *testing.T) {
 	_, _, err := changedFiles(context.Background(), newRepo(t), event{Name: "schedule"}, nil)
 	require.Error(t, err)
+}
+
+func TestChangedFiles_RenameListsBothPaths(t *testing.T) {
+	dir := newRepo(t)
+	a := commit(t, dir, map[string]string{"billsplit/x": "same content\n"})
+	b := commit(t, dir, map[string]string{"billsplit/x": "", "firewall-sync/x": "same content\n"})
+	files, _, err := changedFiles(context.Background(), dir, event{Name: "push", SHA: b}, lastGoodReturning(a, nil))
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"billsplit/x", "firewall-sync/x"}, files)
 }

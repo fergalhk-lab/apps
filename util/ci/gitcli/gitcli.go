@@ -23,29 +23,24 @@ type Repo struct {
 	Env []string
 }
 
-// run executes git and returns stdout and stderr. Errors name the subcommand
+// Run executes git in r.Dir and returns its stdout. Errors name the subcommand
 // and include stderr, never the environment.
-func run(ctx context.Context, dir string, env []string, args ...string) (string, string, error) {
+func (r *Repo) Run(ctx context.Context, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = dir
-	cmd.Env = append(append(os.Environ(), env...), "GIT_TERMINAL_PROMPT=0")
+	cmd.Dir = r.Dir
+	cmd.Env = append(append(os.Environ(), r.Env...), "GIT_TERMINAL_PROMPT=0")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return stdout.String(), stderr.String(), fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
+		return stdout.String(), fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
 	}
-	return stdout.String(), stderr.String(), nil
-}
-
-func (r *Repo) run(ctx context.Context, args ...string) (string, error) {
-	out, _, err := run(ctx, r.Dir, r.Env, args...)
-	return out, err
+	return stdout.String(), nil
 }
 
 // Clone runs `git clone --depth 1 <url> <dir>`.
 func Clone(ctx context.Context, url, dir string, env []string) (*Repo, error) {
-	if _, _, err := run(ctx, "", env, "clone", "--depth", "1", url, dir); err != nil {
+	if _, err := (&Repo{Env: env}).Run(ctx, "clone", "--depth", "1", url, dir); err != nil {
 		return nil, err
 	}
 	return &Repo{Dir: dir, Env: env}, nil
@@ -53,28 +48,30 @@ func Clone(ctx context.Context, url, dir string, env []string) (*Repo, error) {
 
 // DefaultBranch returns the currently checked out branch name.
 func (r *Repo) DefaultBranch(ctx context.Context) (string, error) {
-	out, err := r.run(ctx, "symbolic-ref", "--short", "HEAD")
-	if err != nil {
+	out, err := r.Run(ctx, "symbolic-ref", "--short", "HEAD")
+	return strings.TrimSpace(out), err
+}
+
+// StageAll stages every change in the working tree and returns the hash of
+// the tree that the index now holds. Two calls return the same hash when
+// nothing changed between them.
+func (r *Repo) StageAll(ctx context.Context) (string, error) {
+	if _, err := r.Run(ctx, "add", "-A"); err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(out), nil
+	out, err := r.Run(ctx, "write-tree")
+	return strings.TrimSpace(out), err
 }
 
-// HasChanges reports whether the working tree has uncommitted changes.
-func (r *Repo) HasChanges(ctx context.Context) (bool, error) {
-	out, err := r.run(ctx, "status", "--porcelain")
-	if err != nil {
-		return false, err
-	}
-	return strings.TrimSpace(out) != "", nil
+// HeadTree returns the hash of the tree of HEAD.
+func (r *Repo) HeadTree(ctx context.Context) (string, error) {
+	out, err := r.Run(ctx, "rev-parse", "HEAD^{tree}")
+	return strings.TrimSpace(out), err
 }
 
-// CommitAll stages everything and commits it with message.
-func (r *Repo) CommitAll(ctx context.Context, message string) error {
-	if _, err := r.run(ctx, "add", "-A"); err != nil {
-		return err
-	}
-	_, err := r.run(ctx, "commit", "-m", message)
+// Commit commits the index with message.
+func (r *Repo) Commit(ctx context.Context, message string) error {
+	_, err := r.Run(ctx, "commit", "-m", message)
 	return err
 }
 
@@ -95,7 +92,7 @@ func (r *Repo) push(ctx context.Context, force bool, branch string) error {
 		args = append(args, "--force")
 	}
 	args = append(args, "origin", "HEAD:refs/heads/"+branch)
-	stdout, _, err := run(ctx, r.Dir, r.Env, args...)
+	stdout, err := r.Run(ctx, args...)
 	if err == nil {
 		return nil
 	}

@@ -151,7 +151,7 @@ func TestValidate_InvalidStepFields(t *testing.T) {
 
 func TestAllWatchPaths(t *testing.T) {
 	app := App{Path: "x/", WatchPaths: []string{"util/"}}
-	assert.Equal(t, []string{"x/", "go.mod", "go.sum", "util/"}, app.AllWatchPaths())
+	assert.Equal(t, []string{"x/", "go.mod", "go.sum", "config.yaml", ".github/workflows/ci.yml", "util/ci/", "util/"}, app.AllWatchPaths())
 }
 
 func TestLoad_UnknownKeyFails(t *testing.T) {

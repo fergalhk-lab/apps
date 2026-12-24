@@ -8,12 +8,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 
 	"github.com/fergalhk-lab/apps/util/ci/config"
-	"github.com/fergalhk-lab/apps/util/ci/release/gitcli"
-	"github.com/fergalhk-lab/apps/util/ci/release/github"
+	"github.com/fergalhk-lab/apps/util/ci/gitcli"
+	"github.com/fergalhk-lab/apps/util/ci/github"
 	"github.com/fergalhk-lab/apps/util/ci/release/runner"
 	"github.com/fergalhk-lab/apps/util/ci/release/steps"
 )
@@ -36,16 +37,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	var app *config.App
-	for i := range cfg.Apps {
-		if cfg.Apps[i].Name == *appName {
-			app = &cfg.Apps[i]
-			break
-		}
-	}
-	if app == nil {
+	i := slices.IndexFunc(cfg.Apps, func(a config.App) bool { return a.Name == *appName })
+	if i < 0 {
 		return fmt.Errorf("unknown app %q", *appName)
 	}
+	app := cfg.Apps[i]
 	if len(app.ReleaseSteps) == 0 {
 		fmt.Println("no release steps")
 		return nil
@@ -70,7 +66,11 @@ func run() error {
 		}
 		g := runner.Group{Repo: repo, Strategy: rg.UpdateStrategy}
 		for _, s := range rg.Steps {
-			g.Steps = append(g.Steps, steps.FromConfig(s, "."))
+			step, err := steps.FromConfig(s, ".")
+			if err != nil {
+				return err
+			}
+			g.Steps = append(g.Steps, step)
 		}
 		groups = append(groups, g)
 	}
@@ -90,7 +90,7 @@ func run() error {
 		SourceSHA: required["GITHUB_SHA"],
 		SourceURL: fmt.Sprintf("%s/%s/commit/%s", serverURL, required["GITHUB_REPOSITORY"], required["GITHUB_SHA"]),
 		RemoteURL: func(r config.Repository) string {
-			return fmt.Sprintf("https://github.com/%s/%s.git", r.Owner, r.Name)
+			return "https://github.com/" + r.String() + ".git"
 		},
 		GitEnv: gitEnv,
 		PRs: &github.Client{

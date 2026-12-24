@@ -12,8 +12,8 @@ import (
 	"strings"
 
 	"github.com/fergalhk-lab/apps/util/ci/config"
-	"github.com/fergalhk-lab/apps/util/ci/release/gitcli"
-	"github.com/fergalhk-lab/apps/util/ci/release/github"
+	"github.com/fergalhk-lab/apps/util/ci/gitcli"
+	"github.com/fergalhk-lab/apps/util/ci/github"
 	"github.com/fergalhk-lab/apps/util/ci/release/steps"
 )
 
@@ -61,26 +61,25 @@ func (r *Runner) RunAll(ctx context.Context, groups []Group) error {
 // RunGroup clones the group's repository, applies its steps, makes one
 // commit and publishes it with the group's strategy.
 func (r *Runner) RunGroup(ctx context.Context, g Group) error {
-	name := repoName(g.Repo)
 	switch g.Strategy {
 	case config.DirectPush, config.PullRequest:
 	default:
-		return fmt.Errorf("%s: unknown update strategy %q", name, g.Strategy)
+		return fmt.Errorf("%s: unknown update strategy %q", g.Repo, g.Strategy)
 	}
 
 	attempts := max(r.MaxAttempts, 1)
-	var err error
-	for attempt := 1; attempt <= attempts; attempt++ {
-		err = r.attempt(ctx, g)
-		if !errors.Is(err, gitcli.ErrRejected) || g.Strategy != config.DirectPush {
-			if err != nil {
-				return fmt.Errorf("%s: %w", name, err)
-			}
+	for attempt := 1; ; attempt++ {
+		err := r.attempt(ctx, g)
+		switch {
+		case err == nil:
 			return nil
+		case !errors.Is(err, gitcli.ErrRejected) || g.Strategy != config.DirectPush:
+			return fmt.Errorf("%s: %w", g.Repo, err)
+		case attempt == attempts:
+			return fmt.Errorf("%s: push rejected after %d attempts: %w", g.Repo, attempts, err)
 		}
 		r.logf(g, "push rejected on attempt %d of %d", attempt, attempts)
 	}
-	return fmt.Errorf("%s: push rejected after %d attempts: %w", name, attempts, err)
 }
 
 // attempt runs the group once on a fresh clone.
@@ -100,22 +99,27 @@ func (r *Runner) attempt(ctx context.Context, g Group) error {
 		return err
 	}
 
-	var changed []string
-	for _, s := range g.Steps {
-		ok, err := s.Apply(repo.Dir)
-		if err != nil {
-			return fmt.Errorf("step %q: %w", s.Name(), err)
-		}
-		if ok {
-			changed = append(changed, s.Name())
-		}
-	}
-
-	dirty, err := repo.HasChanges(ctx)
+	// A step changed files if the staged tree differs after it runs.
+	tree, err := repo.HeadTree(ctx)
 	if err != nil {
 		return err
 	}
-	if !dirty {
+	var changed []string
+	for _, s := range g.Steps {
+		if err := s.Apply(repo.Dir); err != nil {
+			return fmt.Errorf("step %q: %w", s.Name(), err)
+		}
+		next, err := repo.StageAll(ctx)
+		if err != nil {
+			return err
+		}
+		if next != tree {
+			changed = append(changed, s.Name())
+			tree = next
+		}
+	}
+
+	if len(changed) == 0 {
 		r.logf(g, "no change")
 		if g.Strategy == config.PullRequest {
 			return r.closeOpenPR(ctx, g)
@@ -123,7 +127,7 @@ func (r *Runner) attempt(ctx context.Context, g Group) error {
 		return nil
 	}
 
-	if err := repo.CommitAll(ctx, r.commitMessage(changed)); err != nil {
+	if err := repo.Commit(ctx, r.commitMessage(changed)); err != nil {
 		return err
 	}
 
@@ -196,7 +200,5 @@ func (r *Runner) logf(g Group, format string, args ...any) {
 	if w == nil {
 		w = io.Discard
 	}
-	fmt.Fprintf(w, "%s: %s\n", repoName(g.Repo), fmt.Sprintf(format, args...))
+	fmt.Fprintf(w, "%s: %s\n", g.Repo, fmt.Sprintf(format, args...))
 }
-
-func repoName(repo config.Repository) string { return repo.Owner + "/" + repo.Name }

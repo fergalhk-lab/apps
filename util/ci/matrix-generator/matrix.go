@@ -16,7 +16,6 @@ type MatrixEntry struct {
 	ECRRegion     string        `json:"ecr_region"`
 	ECRRoleARN    string        `json:"ecr_role_arn"`
 
-	HasRelease          bool   `json:"has_release"`
 	ReleaseOwner        string `json:"release_owner"`
 	ReleaseRepositories string `json:"release_repositories"` // repo names joined with ","
 }
@@ -57,7 +56,6 @@ func buildMatrix(cfg config.Config, selected map[string]bool) Matrix {
 			ECRRegion:     cfg.Common.ECR.Region,
 			ECRRoleARN:    cfg.Common.ECR.PushIAMRoleARN,
 
-			HasRelease:          len(repos) > 0,
 			ReleaseOwner:        owner,
 			ReleaseRepositories: strings.Join(repos, ","),
 		})

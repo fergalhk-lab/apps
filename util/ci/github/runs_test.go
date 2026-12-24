@@ -1,4 +1,4 @@
-package main
+package github
 
 import (
 	"context"
@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestLastGoodSHA_PicksNewestPushOrDispatch(t *testing.T) {
+func TestLastSuccessfulSHA_PicksNewestPushOrDispatch(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/repos/fergalhk-lab/apps/actions/workflows/ci.yml/runs", r.URL.Path)
 		assert.Equal(t, "main", r.URL.Query().Get("branch"))
@@ -23,28 +23,28 @@ func TestLastGoodSHA_PicksNewestPushOrDispatch(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	sha, err := lastGoodSHA(context.Background(), srv.Client(), srv.URL, "fergalhk-lab/apps", "ci.yml", "main", "tok")
+	sha, err := (&Client{BaseURL: srv.URL, Token: "tok"}).LastSuccessfulSHA(context.Background(), "fergalhk-lab/apps", "ci.yml", "main")
 	require.NoError(t, err)
 	assert.Equal(t, "d", sha)
 }
 
-func TestLastGoodSHA_None(t *testing.T) {
+func TestLastSuccessfulSHA_None(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"workflow_runs":[]}`))
 	}))
 	defer srv.Close()
 
-	sha, err := lastGoodSHA(context.Background(), srv.Client(), srv.URL, "fergalhk-lab/apps", "ci.yml", "main", "tok")
+	sha, err := (&Client{BaseURL: srv.URL, Token: "tok"}).LastSuccessfulSHA(context.Background(), "fergalhk-lab/apps", "ci.yml", "main")
 	require.NoError(t, err)
 	assert.Equal(t, "", sha)
 }
 
-func TestLastGoodSHA_HTTPError(t *testing.T) {
+func TestLastSuccessfulSHA_HTTPError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer srv.Close()
 
-	_, err := lastGoodSHA(context.Background(), srv.Client(), srv.URL, "fergalhk-lab/apps", "ci.yml", "main", "tok")
+	_, err := (&Client{BaseURL: srv.URL, Token: "tok"}).LastSuccessfulSHA(context.Background(), "fergalhk-lab/apps", "ci.yml", "main")
 	require.Error(t, err)
 }

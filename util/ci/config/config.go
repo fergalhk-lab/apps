@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/itchyny/gojq"
@@ -73,6 +74,9 @@ type Repository struct {
 	Owner string
 	Name  string
 }
+
+// String returns "<owner>/<name>".
+func (r Repository) String() string { return r.Owner + "/" + r.Name }
 
 // Load reads, parses and validates the config file at file. Unknown keys are an error.
 func Load(file string) (Config, error) {
@@ -200,7 +204,11 @@ func validJQ(key string) error {
 	return err
 }
 
+// pipelinePaths are the files that define the pipeline itself. A change to one
+// of them releases every app.
+var pipelinePaths = []string{"go.mod", "go.sum", "config.yaml", ".github/workflows/ci.yml", "util/ci/"}
+
 // AllWatchPaths returns the paths whose changes should trigger this app's pipeline.
 func (a App) AllWatchPaths() []string {
-	return append([]string{a.Path, "go.mod", "go.sum"}, a.WatchPaths...)
+	return slices.Concat([]string{a.Path}, pipelinePaths, a.WatchPaths)
 }

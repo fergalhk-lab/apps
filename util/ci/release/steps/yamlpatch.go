@@ -7,6 +7,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"time"
 	"unicode/utf8"
@@ -27,65 +28,59 @@ func NewYAMLPatch(name string, p config.YAMLPatch) Step { return yamlPatch{name:
 
 func (y yamlPatch) Name() string { return y.name }
 
-func (y yamlPatch) Apply(targetRoot string) (bool, error) {
-	if c := filepath.Clean(y.p.Path); c == "." || !filepath.IsLocal(c) {
-		return false, fmt.Errorf("step %q: path %q must be a local path below the repository root", y.name, y.p.Path)
-	}
+func (y yamlPatch) Apply(targetRoot string) error {
 	file := filepath.Join(targetRoot, y.p.Path)
 	value := os.ExpandEnv(y.p.Value)
 	if value == "" {
-		return false, fmt.Errorf("%s: key %s: value is empty after expanding %q", file, y.p.Key, y.p.Value)
+		return fmt.Errorf("%s: key %s: value is empty after expanding %q", file, y.p.Key, y.p.Value)
 	}
 
 	data, err := os.ReadFile(file)
 	if err != nil {
-		return false, err
+		return err
 	}
 	info, err := os.Stat(file)
 	if err != nil {
-		return false, err
+		return err
 	}
 
 	var doc yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil {
-		return false, fmt.Errorf("%s: parse: %w", file, err)
+		return fmt.Errorf("%s: parse: %w", file, err)
 	}
 	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 {
-		return false, fmt.Errorf("%s: no YAML document (key %s)", file, y.p.Key)
+		return fmt.Errorf("%s: no YAML document (key %s)", file, y.p.Key)
 	}
 
-	path, err := findPath(data, y.p.Key)
+	path, err := findPath(&doc, y.p.Key)
 	if err != nil {
-		return false, fmt.Errorf("%s: key %s: %w", file, y.p.Key, err)
+		return fmt.Errorf("%s: key %s: %w", file, y.p.Key, err)
 	}
 	node, err := walk(&doc, path)
 	if err != nil {
-		return false, fmt.Errorf("%s: key %s: %w", file, y.p.Key, err)
+		return fmt.Errorf("%s: key %s: %w", file, y.p.Key, err)
 	}
 	if node.Kind != yaml.ScalarNode {
-		return false, fmt.Errorf("%s: key %s is not a scalar", file, y.p.Key)
+		return fmt.Errorf("%s: key %s is not a scalar", file, y.p.Key)
 	}
 	if node.Value == value {
-		return false, nil
+		return nil
 	}
 
 	start, end, err := tokenRange(data, node)
 	if err != nil {
-		return false, fmt.Errorf("%s: key %s: %w", file, y.p.Key, err)
+		return fmt.Errorf("%s: key %s: %w", file, y.p.Key, err)
 	}
 	out := make([]byte, 0, len(data)+len(value))
 	out = append(out, data[:start]...)
 	out = append(out, strconv.Quote(value)...)
 	out = append(out, data[end:]...)
 
-	if err := os.WriteFile(file, out, info.Mode().Perm()); err != nil {
-		return false, err
-	}
-	return true, nil
+	return os.WriteFile(file, out, info.Mode().Perm())
 }
 
-// findPath runs path(key) on the YAML document in data and returns the single path it yields.
-func findPath(data []byte, key string) ([]any, error) {
+// findPath runs path(key) on doc and returns the single path it yields.
+func findPath(doc *yaml.Node, key string) ([]any, error) {
 	// Parse key on its own first so a key such as ".a) | (.b" cannot escape the path() wrapper.
 	q, err := gojq.Parse(key)
 	if err != nil {
@@ -100,7 +95,7 @@ func findPath(data []byte, key string) ([]any, error) {
 		return nil, fmt.Errorf("invalid jq expression: %w", err)
 	}
 	var raw any
-	if err := yaml.Unmarshal(data, &raw); err != nil {
+	if err := doc.Decode(&raw); err != nil {
 		return nil, err
 	}
 	input, err := jqValue(raw)
@@ -183,7 +178,7 @@ func jqValue(v any) (any, error) {
 // walk follows path (map keys and list indexes) from doc and returns the node it names,
 // resolving aliases to their anchors.
 //
-// The path comes from a separate yaml.v3 decode of the file (see findPath), which expands
+// The path comes from decoding doc into plain values (see findPath), which expands
 // merge keys (<<:). The node tree does not, so a path through a merged key is "not found":
 // merge keys are not supported.
 func walk(doc *yaml.Node, path []any) (*yaml.Node, error) {
@@ -284,38 +279,31 @@ func tokenRange(data []byte, node *yaml.Node) (int, int, error) {
 		rest = line[off:]
 	}
 
+	var n int
 	switch {
 	case node.Style&yaml.SingleQuotedStyle != 0:
-		if len(rest) == 0 || rest[0] != '\'' {
-			return 0, 0, errors.New("unsupported scalar")
-		}
-		for i := 1; i < len(rest); i++ {
-			if rest[i] == '\'' {
-				if i+1 < len(rest) && rest[i+1] == '\'' {
-					i++
-					continue
-				}
-				return lineStart + off, lineStart + off + i + 1, nil
-			}
-		}
+		n = matchLen(singleQuoted, rest)
 	case node.Style&yaml.DoubleQuotedStyle != 0:
-		if len(rest) == 0 || rest[0] != '"' {
-			return 0, 0, errors.New("unsupported scalar")
-		}
-		for i := 1; i < len(rest); i++ {
-			if rest[i] == '\\' {
-				i++
-				continue
-			}
-			if rest[i] == '"' {
-				return lineStart + off, lineStart + off + i + 1, nil
-			}
-		}
-	default:
-		if node.Value == "" || !bytes.HasPrefix(rest, []byte(node.Value)) {
-			return 0, 0, errors.New("unsupported scalar")
-		}
-		return lineStart + off, lineStart + off + len(node.Value), nil
+		n = matchLen(doubleQuoted, rest)
+	case node.Value != "" && bytes.HasPrefix(rest, []byte(node.Value)):
+		n = len(node.Value)
 	}
-	return 0, 0, errors.New("unsupported scalar")
+	if n == 0 {
+		return 0, 0, errors.New("unsupported scalar")
+	}
+	return lineStart + off, lineStart + off + n, nil
+}
+
+// singleQuoted and doubleQuoted match a quoted scalar that ends on its first line.
+var (
+	singleQuoted = regexp.MustCompile(`^'(?:[^']|'')*'`)
+	doubleQuoted = regexp.MustCompile(`^"(?:[^"\\]|\\.)*"`)
+)
+
+// matchLen returns the length of the match of re at the start of b, or 0.
+func matchLen(re *regexp.Regexp, b []byte) int {
+	if loc := re.FindIndex(b); loc != nil {
+		return loc[1]
+	}
+	return 0
 }

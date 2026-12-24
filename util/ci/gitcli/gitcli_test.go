@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/fergalhk-lab/apps/util/ci/release/internal/gittest"
+	"github.com/fergalhk-lab/apps/util/ci/internal/gittest"
 )
 
 func clone(t *testing.T, url string) *Repo {
@@ -26,26 +26,38 @@ func writeFile(t *testing.T, r *Repo, name, content string) {
 	require.NoError(t, os.WriteFile(filepath.Join(r.Dir, name), []byte(content), 0o644))
 }
 
+func commitAll(t *testing.T, r *Repo, message string) {
+	t.Helper()
+	_, err := r.StageAll(context.Background())
+	require.NoError(t, err)
+	require.NoError(t, r.Commit(context.Background(), message))
+}
+
 func TestCloneCommitPush(t *testing.T) {
 	ctx := context.Background()
 	url := gittest.BareRemote(t)
 	x := clone(t, url)
-	writeFile(t, x, "a.txt", "hi")
-	has, err := x.HasChanges(ctx)
+	head, err := x.HeadTree(ctx)
 	require.NoError(t, err)
-	assert.True(t, has)
-	require.NoError(t, x.CommitAll(ctx, "add a"))
+	writeFile(t, x, "a.txt", "hi")
+	staged, err := x.StageAll(ctx)
+	require.NoError(t, err)
+	assert.NotEqual(t, head, staged)
+	require.NoError(t, x.Commit(ctx, "add a"))
 	require.NoError(t, x.Push(ctx, "main"))
 
 	y := clone(t, url)
 	assert.FileExists(t, filepath.Join(y.Dir, "a.txt"))
 }
 
-func TestHasChanges_Clean(t *testing.T) {
+func TestStageAll_CleanMatchesHead(t *testing.T) {
+	ctx := context.Background()
 	r := clone(t, gittest.BareRemote(t))
-	has, err := r.HasChanges(context.Background())
+	head, err := r.HeadTree(ctx)
 	require.NoError(t, err)
-	assert.False(t, has)
+	staged, err := r.StageAll(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, head, staged)
 }
 
 func TestDefaultBranch(t *testing.T) {
@@ -62,11 +74,11 @@ func TestPush_Rejected(t *testing.T) {
 	y := clone(t, url)
 
 	writeFile(t, y, "y.txt", "y")
-	require.NoError(t, y.CommitAll(ctx, "y"))
+	commitAll(t, y, "y")
 	require.NoError(t, y.Push(ctx, "main"))
 
 	writeFile(t, x, "x.txt", "x")
-	require.NoError(t, x.CommitAll(ctx, "x"))
+	commitAll(t, x, "x")
 	err := x.Push(ctx, "main")
 	require.ErrorIs(t, err, ErrRejected)
 }
@@ -79,7 +91,7 @@ func TestPush_OtherFailureIsNotRejected(t *testing.T) {
 
 	x := clone(t, url)
 	writeFile(t, x, "x.txt", "x")
-	require.NoError(t, x.CommitAll(ctx, "x"))
+	commitAll(t, x, "x")
 	err := x.Push(ctx, "main")
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, ErrRejected)
@@ -90,12 +102,12 @@ func TestForcePush_OverwritesBranch(t *testing.T) {
 	url := gittest.BareRemote(t)
 	x := clone(t, url)
 	writeFile(t, x, "v1", "1")
-	require.NoError(t, x.CommitAll(ctx, "v1"))
+	commitAll(t, x, "v1")
 	require.NoError(t, x.Push(ctx, "release/app"))
 
 	y := clone(t, url)
 	writeFile(t, y, "v2", "2")
-	require.NoError(t, y.CommitAll(ctx, "v2"))
+	commitAll(t, y, "v2")
 	require.NoError(t, y.ForcePush(ctx, "release/app"))
 
 	head := gittest.Run(t, y.Dir, "rev-parse", "HEAD")

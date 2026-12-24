@@ -92,10 +92,8 @@ func TestBuildMatrix_ReleaseFields(t *testing.T) {
 	m := buildMatrix(cfg, map[string]bool{"rel": true, "norel": true})
 
 	require.Len(t, m.Include, 2)
-	assert.True(t, m.Include[0].HasRelease)
 	assert.Equal(t, "fergalhk-lab", m.Include[0].ReleaseOwner)
 	assert.Equal(t, "core-infrastructure,other", m.Include[0].ReleaseRepositories)
-	assert.False(t, m.Include[1].HasRelease)
 	assert.Empty(t, m.Include[1].ReleaseOwner)
 	assert.Empty(t, m.Include[1].ReleaseRepositories)
 }

@@ -40,7 +40,7 @@ func readTree(t *testing.T, root string) map[string]string {
 	return out
 }
 
-func syncDirs(t *testing.T, src, dst map[string]string) (srcRoot, tgtRoot string, changed bool, err error) {
+func syncDirs(t *testing.T, src, dst map[string]string) (srcRoot, tgtRoot string, err error) {
 	t.Helper()
 	srcRoot, tgtRoot = t.TempDir(), t.TempDir()
 	if src != nil {
@@ -49,30 +49,21 @@ func syncDirs(t *testing.T, src, dst map[string]string) (srcRoot, tgtRoot string
 	if dst != nil {
 		writeTree(t, filepath.Join(tgtRoot, "chart/crds"), dst)
 	}
-	changed, err = NewSyncDirectory("s", config.SyncDirectory{Source: "src", Destination: "chart/crds"}, srcRoot).Apply(tgtRoot)
+	err = NewSyncDirectory("s", config.SyncDirectory{Source: "src", Destination: "chart/crds"}, srcRoot).Apply(tgtRoot)
 	return
 }
 
 func TestSyncDirectory_CreatesDestination(t *testing.T) {
 	src := map[string]string{"a.yaml": "a", "sub/b.yaml": "b"}
-	_, tgt, changed, err := syncDirs(t, src, nil)
+	_, tgt, err := syncDirs(t, src, nil)
 	require.NoError(t, err)
-	assert.True(t, changed)
 	assert.Equal(t, src, readTree(t, filepath.Join(tgt, "chart/crds")))
 }
 
 func TestSyncDirectory_AddsChangesDeletes(t *testing.T) {
-	_, tgt, changed, err := syncDirs(t, map[string]string{"a": "2", "c": "3"}, map[string]string{"a": "1", "b": "x"})
+	_, tgt, err := syncDirs(t, map[string]string{"a": "2", "c": "3"}, map[string]string{"a": "1", "b": "x"})
 	require.NoError(t, err)
-	assert.True(t, changed)
 	assert.Equal(t, map[string]string{"a": "2", "c": "3"}, readTree(t, filepath.Join(tgt, "chart/crds")))
-}
-
-func TestSyncDirectory_NoChange(t *testing.T) {
-	same := map[string]string{"a": "1", "sub/b": "2"}
-	_, _, changed, err := syncDirs(t, same, same)
-	require.NoError(t, err)
-	assert.False(t, changed)
 }
 
 func TestSyncDirectory_PermissionOnlyChange(t *testing.T) {
@@ -80,23 +71,21 @@ func TestSyncDirectory_PermissionOnlyChange(t *testing.T) {
 	writeTree(t, filepath.Join(src, "src"), map[string]string{"a": "1"})
 	writeTree(t, filepath.Join(tgt, "chart/crds"), map[string]string{"a": "1"})
 	require.NoError(t, os.Chmod(filepath.Join(src, "src/a"), 0o755))
-	changed, err := NewSyncDirectory("s", config.SyncDirectory{Source: "src", Destination: "chart/crds"}, src).Apply(tgt)
+	err := NewSyncDirectory("s", config.SyncDirectory{Source: "src", Destination: "chart/crds"}, src).Apply(tgt)
 	require.NoError(t, err)
-	assert.True(t, changed)
 	fi, err := os.Stat(filepath.Join(tgt, "chart/crds/a"))
 	require.NoError(t, err)
 	assert.Equal(t, fs.FileMode(0o755), fi.Mode().Perm())
 }
 
 func TestSyncDirectory_RemovesStaleNestedDir(t *testing.T) {
-	_, tgt, changed, err := syncDirs(t, map[string]string{"a.yaml": "a"}, map[string]string{"a.yaml": "a", "old/deep/x.yaml": "x"})
+	_, tgt, err := syncDirs(t, map[string]string{"a.yaml": "a"}, map[string]string{"a.yaml": "a", "old/deep/x.yaml": "x"})
 	require.NoError(t, err)
-	assert.True(t, changed)
 	assert.NoDirExists(t, filepath.Join(tgt, "chart/crds/old"))
 }
 
 func TestSyncDirectory_MissingSource(t *testing.T) {
-	_, _, _, err := syncDirs(t, nil, map[string]string{"a": "1"})
+	_, _, err := syncDirs(t, nil, map[string]string{"a": "1"})
 	require.Error(t, err)
 }
 
@@ -105,7 +94,7 @@ func TestSyncDirectory_EmptySource(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(src, "src/empty"), 0o755))
 	dst := map[string]string{"a": "1"}
 	writeTree(t, filepath.Join(tgt, "chart/crds"), dst)
-	_, err := NewSyncDirectory("s", config.SyncDirectory{Source: "src", Destination: "chart/crds"}, src).Apply(tgt)
+	err := NewSyncDirectory("s", config.SyncDirectory{Source: "src", Destination: "chart/crds"}, src).Apply(tgt)
 	require.Error(t, err)
 	assert.Equal(t, dst, readTree(t, filepath.Join(tgt, "chart/crds")))
 }
@@ -116,7 +105,7 @@ func TestSyncDirectory_SymlinkInSource(t *testing.T) {
 	require.NoError(t, os.Symlink("a", filepath.Join(src, "src/link")))
 	dst := map[string]string{"a": "old"}
 	writeTree(t, filepath.Join(tgt, "chart/crds"), dst)
-	_, err := NewSyncDirectory("s", config.SyncDirectory{Source: "src", Destination: "chart/crds"}, src).Apply(tgt)
+	err := NewSyncDirectory("s", config.SyncDirectory{Source: "src", Destination: "chart/crds"}, src).Apply(tgt)
 	require.Error(t, err)
 	assert.Equal(t, dst, readTree(t, filepath.Join(tgt, "chart/crds")))
 }
@@ -126,7 +115,7 @@ func TestSyncDirectory_SymlinkInDestination(t *testing.T) {
 	writeTree(t, filepath.Join(src, "src"), map[string]string{"a": "new"})
 	writeTree(t, filepath.Join(tgt, "chart/crds"), map[string]string{"a": "old"})
 	require.NoError(t, os.Symlink("a", filepath.Join(tgt, "chart/crds/link")))
-	_, err := NewSyncDirectory("s", config.SyncDirectory{Source: "src", Destination: "chart/crds"}, src).Apply(tgt)
+	err := NewSyncDirectory("s", config.SyncDirectory{Source: "src", Destination: "chart/crds"}, src).Apply(tgt)
 	require.Error(t, err)
 	b, rerr := os.ReadFile(filepath.Join(tgt, "chart/crds/a"))
 	require.NoError(t, rerr)
@@ -137,7 +126,7 @@ func TestSyncDirectory_DestinationIsFile(t *testing.T) {
 	src, tgt := t.TempDir(), t.TempDir()
 	writeTree(t, filepath.Join(src, "src"), map[string]string{"a": "1"})
 	writeTree(t, tgt, map[string]string{"chart/crds": "file"})
-	_, err := NewSyncDirectory("s", config.SyncDirectory{Source: "src", Destination: "chart/crds"}, src).Apply(tgt)
+	err := NewSyncDirectory("s", config.SyncDirectory{Source: "src", Destination: "chart/crds"}, src).Apply(tgt)
 	require.Error(t, err)
 }
 
@@ -145,29 +134,8 @@ func TestSyncDirectory_LeavesSiblingsAlone(t *testing.T) {
 	src, tgt := t.TempDir(), t.TempDir()
 	writeTree(t, filepath.Join(src, "src"), map[string]string{"a": "1"})
 	writeTree(t, tgt, map[string]string{"chart/values.yaml": "v"})
-	_, err := NewSyncDirectory("s", config.SyncDirectory{Source: "src", Destination: "chart/crds"}, src).Apply(tgt)
+	err := NewSyncDirectory("s", config.SyncDirectory{Source: "src", Destination: "chart/crds"}, src).Apply(tgt)
 	require.NoError(t, err)
 	assert.FileExists(t, filepath.Join(tgt, "chart/values.yaml"))
 	assert.FileExists(t, filepath.Join(tgt, "chart/crds/a"))
-}
-
-func TestSyncDirectory_RejectsNonLocalPaths(t *testing.T) {
-	cases := map[string]config.SyncDirectory{
-		"destination parent": {Source: "src", Destination: "../x"},
-		"destination dot":    {Source: "src", Destination: "."},
-		"source parent":      {Source: "../x", Destination: "chart/crds"},
-	}
-	for name, d := range cases {
-		t.Run(name, func(t *testing.T) {
-			base := t.TempDir()
-			srcRoot, tgt := filepath.Join(base, "apps"), filepath.Join(base, "target")
-			writeTree(t, filepath.Join(srcRoot, "src"), map[string]string{"a": "1"})
-			writeTree(t, filepath.Join(base, "x"), map[string]string{"keep": "k"})
-			writeTree(t, tgt, map[string]string{"other": "o"})
-			_, err := NewSyncDirectory("s", d, srcRoot).Apply(tgt)
-			require.ErrorContains(t, err, `step "s"`)
-			assert.Equal(t, map[string]string{"keep": "k"}, readTree(t, filepath.Join(base, "x")))
-			assert.Equal(t, map[string]string{"other": "o"}, readTree(t, tgt))
-		})
-	}
 }

@@ -10,20 +10,11 @@ import (
 func changedApps(apps []config.App, files []string, all bool) map[string]bool {
 	changed := make(map[string]bool)
 	for _, app := range apps {
-		if all || pipelineChanged(files) || watchedChanged(app, files) {
+		if all || watchedChanged(app, files) {
 			changed[app.Name] = true
 		}
 	}
 	return changed
-}
-
-func pipelineChanged(files []string) bool {
-	for _, f := range files {
-		if f == "config.yaml" || f == ".github/workflows/ci.yml" || strings.HasPrefix(f, "util/ci/") {
-			return true
-		}
-	}
-	return false
 }
 
 func watchedChanged(app config.App, files []string) bool {

@@ -12,9 +12,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/fergalhk-lab/apps/util/ci/config"
-	"github.com/fergalhk-lab/apps/util/ci/release/gitcli"
-	"github.com/fergalhk-lab/apps/util/ci/release/github"
-	"github.com/fergalhk-lab/apps/util/ci/release/internal/gittest"
+	"github.com/fergalhk-lab/apps/util/ci/gitcli"
+	"github.com/fergalhk-lab/apps/util/ci/github"
+	"github.com/fergalhk-lab/apps/util/ci/internal/gittest"
 	"github.com/fergalhk-lab/apps/util/ci/release/steps"
 )
 
@@ -30,30 +30,26 @@ type writeStep struct {
 
 func (s writeStep) Name() string { return s.name }
 
-func (s writeStep) Apply(root string) (bool, error) {
+func (s writeStep) Apply(root string) error {
 	p := filepath.Join(root, s.path)
-	old, err := os.ReadFile(p)
-	if err == nil && string(old) == s.content {
-		return false, nil
-	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		return false, err
+		return err
 	}
-	return true, os.WriteFile(p, []byte(s.content), 0o644)
+	return os.WriteFile(p, []byte(s.content), 0o644)
 }
 
 type failStep struct{}
 
-func (failStep) Name() string               { return "fail" }
-func (failStep) Apply(string) (bool, error) { return false, errors.New("step failed") }
+func (failStep) Name() string       { return "fail" }
+func (failStep) Apply(string) error { return errors.New("step failed") }
 
 // countingFailStep fails on every Apply and counts the calls.
 type countingFailStep struct{ calls int }
 
 func (s *countingFailStep) Name() string { return "counting-fail" }
-func (s *countingFailStep) Apply(string) (bool, error) {
+func (s *countingFailStep) Apply(string) error {
 	s.calls++
-	return false, errors.New("step failed")
+	return errors.New("step failed")
 }
 
 // raceStep pushes a competing commit to remote before writing its own file,
@@ -68,7 +64,7 @@ type raceStep struct {
 
 func (s *raceStep) Name() string { return s.inner.name }
 
-func (s *raceStep) Apply(root string) (bool, error) {
+func (s *raceStep) Apply(root string) error {
 	s.calls++
 	if s.calls <= s.races {
 		pushCommit(s.t, s.remote, "main", "other.txt", strings.Repeat("x", s.calls))
@@ -315,7 +311,7 @@ func TestRunGroup_PullRequest_CreatesPR(t *testing.T) {
 
 func TestRunGroup_PullRequest_UpdatesOpenPR(t *testing.T) {
 	remote := gittest.BareRemote(t)
-	prs := &fakePRs{open: &github.PR{Number: 4, Body: "old"}}
+	prs := &fakePRs{open: &github.PR{Number: 4}}
 	r := newRunner(t, map[config.Repository]string{repoA: remote}, prs)
 
 	err := r.RunGroup(context.Background(), Group{Repo: repoA, Strategy: config.PullRequest, Steps: []steps.Step{

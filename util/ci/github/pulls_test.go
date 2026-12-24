@@ -36,7 +36,7 @@ func TestFindOpen_Found(t *testing.T) {
 	c, reqs := newServer(t, 200, `[{"number": 7, "body": "b"}]`)
 	pr, err := c.FindOpen(context.Background(), "org", "repo", "release/app")
 	require.NoError(t, err)
-	assert.Equal(t, &PR{Number: 7, Body: "b"}, pr)
+	assert.Equal(t, &PR{Number: 7}, pr)
 	require.Len(t, *reqs, 1)
 	r := (*reqs)[0]
 	assert.Equal(t, "GET", r.Method)

@@ -136,11 +136,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Go
-        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
-        with:
-          go-version-file: go.mod
-
       - name: Build image
         env:
           DOCKERFILE: ${{ matrix.dockerfile }}
@@ -165,7 +160,7 @@ jobs:
         run: docker push "$IMAGE:$SHA"
 
       - name: Check commit is head of main
-        if: matrix.has_release
+        if: matrix.release_repositories != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -178,7 +173,7 @@ jobs:
 
       - name: Mint release token
         id: app-token
-        if: matrix.has_release
+        if: matrix.release_repositories != ''
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
@@ -188,7 +183,7 @@ jobs:
 
       - name: Resolve bot identity
         id: bot
-        if: matrix.has_release
+        if: matrix.release_repositories != ''
         env:
           GH_TOKEN: ${{ github.token }}
           SLUG: ${{ steps.app-token.outputs.app-slug }}
@@ -198,8 +193,14 @@ jobs:
           echo "name=${SLUG}[bot]" >> "$GITHUB_OUTPUT"
           echo "email=${id}+${SLUG}[bot]@users.noreply.github.com" >> "$GITHUB_OUTPUT"
 
+      - name: Set up Go
+        if: matrix.release_repositories != ''
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+
       - name: Release
-        if: matrix.has_release
+        if: matrix.release_repositories != ''
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GIT_AUTHOR_NAME: ${{ steps.bot.outputs.name }}

@@ -1,4 +1,6 @@
 // Package steps implements the file-changing steps of the release command.
+//
+// The steps trust their config: config.Load has already checked that every path is local.
 package steps
 
 import (
@@ -7,31 +9,20 @@ import (
 	"github.com/fergalhk-lab/apps/util/ci/config"
 )
 
-// Step changes files in a checked-out target repository.
+// Step changes files in a checked-out target repository. The runner asks git
+// whether the step changed anything, so a step does not report it.
 type Step interface {
 	Name() string
-	// Apply changes files under targetRoot. changed reports whether it wrote or deleted anything.
-	Apply(targetRoot string) (changed bool, err error)
+	Apply(targetRoot string) error
 }
 
 // FromConfig builds a Step. sourceRoot is the root of this (apps) repository.
-func FromConfig(s config.ReleaseStep, sourceRoot string) Step {
+func FromConfig(s config.ReleaseStep, sourceRoot string) (Step, error) {
 	switch {
 	case s.YAMLPatch != nil:
-		return NewYAMLPatch(s.Name, *s.YAMLPatch)
+		return NewYAMLPatch(s.Name, *s.YAMLPatch), nil
 	case s.SyncDirectory != nil:
-		return NewSyncDirectory(s.Name, *s.SyncDirectory, sourceRoot)
+		return NewSyncDirectory(s.Name, *s.SyncDirectory, sourceRoot), nil
 	}
-	return invalidStep{name: s.Name}
-}
-
-type invalidStep struct{ name string }
-
-func (s invalidStep) Name() string { return s.name }
-func (s invalidStep) Apply(string) (bool, error) {
-	return false, errNoAction(s.name)
-}
-
-func errNoAction(name string) error {
-	return fmt.Errorf("step %q: neither yamlPatch nor syncDirectory is set", name)
+	return nil, fmt.Errorf("step %q: neither yamlPatch nor syncDirectory is set", s.Name)
 }
