@@ -62,8 +62,10 @@ func (us *UserService) Me(ctx context.Context, userID string) (Profile, error) {
 	}, nil
 }
 
-// SetPermissions replaces the permissions of the user with that ID.
-func (us *UserService) SetPermissions(ctx context.Context, userID string, p domain.Permissions) (domain.Permissions, error) {
+// SetPermissions merges the patch into the permissions of the user with that ID.
+// It returns the stored result.
+func (us *UserService) SetPermissions(ctx context.Context, userID string, p domain.PermissionsPatch) (domain.Permissions, error) {
+	var merged domain.Permissions
 	err := withRetry(ctx, us.store, usersKey, us.logger, func(data []byte) ([]byte, error) {
 		if data == nil {
 			return nil, ErrUserNotFound
@@ -76,13 +78,14 @@ func (us *UserService) SetPermissions(ctx context.Context, userID string, p doma
 		if i < 0 {
 			return nil, ErrUserNotFound
 		}
-		ud.Users[i].Permissions = p
+		merged = p.Apply(ud.Users[i].Permissions)
+		ud.Users[i].Permissions = merged
 		return json.Marshal(ud)
 	})
 	if err != nil {
 		return domain.Permissions{}, err
 	}
-	return p, nil
+	return merged, nil
 }
 
 // SetAdmin grants or removes the admin role of the target user. The actor

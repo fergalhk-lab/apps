@@ -189,8 +189,8 @@ export const api = {
 
   getUsers: () => request<{ users: UserSummary[] }>('GET', '/users'),
 
-  setUserPermissions: (userId: string, permissions: Permissions) =>
-    request<Permissions>('PUT', `/users/${userId}/permissions`, permissions),
+  setUserPermissions: (userId: string, permissions: Partial<Permissions>) =>
+    request<Permissions>('PATCH', `/users/${userId}/permissions`, permissions),
 
   setUserAdmin: (userId: string, isAdmin: boolean) =>
     request<{ isAdmin: boolean }>('PUT', `/users/${userId}/admin`, { isAdmin }),
