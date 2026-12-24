@@ -174,6 +174,43 @@ func TestAuthZManageFXAndGroups(t *testing.T) {
 	}
 }
 
+func TestAuthZManageFXPermission(t *testing.T) {
+	st := newTestStore(t)
+	logger := zaptest.NewLogger(t)
+	auth := service.NewAuthService(st, testutil.NewFakeGoogleVerifier(), "secret", testAuthExpiry, logger)
+	invites := service.NewInviteService(st, logger)
+	users := service.NewUserService(st, logger)
+	authz := service.NewAuthZService(st)
+	ctx := context.Background()
+
+	code, err := invites.GenerateInvite(ctx, true)
+	require.NoError(t, err)
+	_, err = auth.RegisterWithGoogle(ctx, "alice", "alice", code)
+	require.NoError(t, err)
+	ids := registerUsers(t, auth, invites, "bob", "carol")
+	_, err = users.SetPermissions(ctx, ids["bob"], domain.Permissions{ManageFX: true})
+	require.NoError(t, err)
+	_, err = users.SetPermissions(ctx, ids["carol"], domain.Permissions{Invite: true})
+	require.NoError(t, err)
+
+	// bob: only ManageFX
+	for name, fn := range map[string]func(context.Context, string) (bool, error){
+		"Invite": authz.Invite, "ManageUsers": authz.ManageUsers,
+		"SetAdmin": authz.SetAdmin, "ManageGroups": authz.ManageGroups,
+	} {
+		got, err := fn(ctx, ids["bob"])
+		require.NoError(t, err)
+		assert.False(t, got, name)
+	}
+	got, err := authz.ManageFX(ctx, ids["bob"])
+	require.NoError(t, err)
+	assert.True(t, got)
+	// carol: Invite does not grant ManageFX
+	got, err = authz.ManageFX(ctx, ids["carol"])
+	require.NoError(t, err)
+	assert.False(t, got)
+}
+
 func TestAuthZManageFX_EmptyStore(t *testing.T) {
 	authz := service.NewAuthZService(newTestStore(t))
 

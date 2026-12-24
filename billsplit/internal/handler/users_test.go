@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fergalhk-lab/apps/billsplit/internal/domain"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -47,7 +48,13 @@ func serve(router http.Handler, method, path, body string, cookie *http.Cookie) 
 // setInvitePermission sets a user's invite permission and requires that it succeeds.
 func setInvitePermission(t *testing.T, router http.Handler, admin *http.Cookie, userID string, invite bool) {
 	t.Helper()
-	body, err := json.Marshal(map[string]bool{"invite": invite})
+	setUserPermissions(t, router, admin, userID, domain.Permissions{Invite: invite})
+}
+
+// setUserPermissions sets a user's permissions and requires that it succeeds.
+func setUserPermissions(t *testing.T, router http.Handler, admin *http.Cookie, userID string, p domain.Permissions) {
+	t.Helper()
+	body, err := json.Marshal(p)
 	require.NoError(t, err)
 	rr := serve(router, http.MethodPut, "/api/users/"+userID+"/permissions", string(body), admin)
 	require.Equal(t, http.StatusOK, rr.Code, "set permissions: %s", rr.Body.String())
@@ -184,7 +191,7 @@ func TestSetPermissions_EmptyObjectClears(t *testing.T) {
 
 	rr := serve(router, http.MethodPut, "/api/users/"+bobID+"/permissions", `{}`, admin)
 	assert.Equal(t, http.StatusOK, rr.Code)
-	assert.JSONEq(t, `{"invite":false}`, rr.Body.String())
+	assert.JSONEq(t, `{"invite":false,"manageFX":false}`, rr.Body.String())
 
 	rr = serve(router, http.MethodPost, "/api/invites", "", bob)
 	assert.Equal(t, http.StatusForbidden, rr.Code)
@@ -198,11 +205,11 @@ func TestMe_ReturnsProfile(t *testing.T) {
 
 	rr := serve(router, http.MethodGet, "/api/me", "", bob)
 	assert.Equal(t, http.StatusOK, rr.Code)
-	assert.JSONEq(t, `{"id":"`+bobID+`","username":"bob","isAdmin":false,"permissions":{"invite":true},"capabilities":{"invite":true,"manageUsers":false,"setAdmin":false,"manageFX":false,"manageGroups":false},"preferences":{"favouriteGroupID":""}}`, rr.Body.String())
+	assert.JSONEq(t, `{"id":"`+bobID+`","username":"bob","isAdmin":false,"permissions":{"invite":true,"manageFX":false},"capabilities":{"invite":true,"manageUsers":false,"setAdmin":false,"manageFX":false,"manageGroups":false},"preferences":{"favouriteGroupID":""}}`, rr.Body.String())
 
 	rr = serve(router, http.MethodGet, "/api/me", "", admin)
 	assert.Equal(t, http.StatusOK, rr.Code)
-	assert.JSONEq(t, `{"id":"`+adminID+`","username":"admin","isAdmin":true,"permissions":{"invite":false},"capabilities":{"invite":true,"manageUsers":true,"setAdmin":true,"manageFX":true,"manageGroups":true},"preferences":{"favouriteGroupID":""}}`, rr.Body.String())
+	assert.JSONEq(t, `{"id":"`+adminID+`","username":"admin","isAdmin":true,"permissions":{"invite":false,"manageFX":false},"capabilities":{"invite":true,"manageUsers":true,"setAdmin":true,"manageFX":true,"manageGroups":true},"preferences":{"favouriteGroupID":""}}`, rr.Body.String())
 }
 
 func TestMe_RequiresAuth(t *testing.T) {
@@ -228,7 +235,7 @@ func TestListUsers_IncludesPermissions(t *testing.T) {
 	for _, u := range resp.Users {
 		permissions[u["username"]] = u["permissions"]
 	}
-	assert.Equal(t, map[string]any{"invite": true}, permissions["bob"])
+	assert.Equal(t, map[string]any{"invite": true, "manageFX": false}, permissions["bob"])
 }
 
 func adminPath(id string) string {

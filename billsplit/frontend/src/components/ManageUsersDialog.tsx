@@ -92,7 +92,7 @@ export default function ManageUsersDialog({ currentUserId, onClose }: Props) {
                     <th scope="col" className="px-3 py-2 text-left font-medium">User</th>
                     <th scope="col" className="px-3 py-2 text-center font-medium whitespace-nowrap">Admin</th>
                     {PERMISSION_COLUMNS.map(col => (
-                      <th key={col.key} scope="col" className="px-3 py-2 text-center font-medium whitespace-nowrap">
+                      <th key={col.key} scope="col" className="px-3 py-2 text-center font-medium sm:whitespace-nowrap">
                         {col.header}
                       </th>
                     ))}
